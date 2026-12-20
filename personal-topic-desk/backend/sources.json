@@ -1,0 +1,226 @@
+[
+  {
+    "name": "OpenAI News",
+    "url": "https://openai.com/news/rss.xml",
+    "tier": "T1",
+    "lang": "en",
+    "tags": ["models", "agents", "product", "research", "openai", "us-china"],
+    "enabled": true
+  },
+  {
+    "name": "Google DeepMind Blog",
+    "url": "https://deepmind.google/blog/rss.xml",
+    "tier": "T1",
+    "lang": "en",
+    "tags": ["models", "research", "google", "gemini", "us-china"],
+    "enabled": false
+  },
+  {
+    "name": "Google AI Blog",
+    "url": "https://blog.google/technology/ai/rss/",
+    "tier": "T1",
+    "lang": "en",
+    "tags": ["models", "product", "everyday", "google", "gemini"],
+    "enabled": true
+  },
+  {
+    "name": "Hugging Face Blog",
+    "url": "https://huggingface.co/blog/feed.xml",
+    "tier": "T1",
+    "lang": "en",
+    "tags": ["open-source", "models", "agents", "china-models", "us-china", "tutorial"],
+    "enabled": true
+  },
+  {
+    "name": "Microsoft AI Blog",
+    "url": "https://blogs.microsoft.com/ai/feed/",
+    "tier": "T1",
+    "lang": "en",
+    "tags": ["product", "enterprise", "everyday", "agents"],
+    "enabled": false
+  },
+  {
+    "name": "NVIDIA Blog AI",
+    "url": "https://blogs.nvidia.com/blog/category/deep-learning/feed/",
+    "tier": "T1",
+    "lang": "en",
+    "tags": ["hardware", "infra", "models", "us-china"],
+    "enabled": true
+  },
+  {
+    "name": "LangChain Blog",
+    "url": "https://blog.langchain.dev/rss/",
+    "tier": "T1",
+    "lang": "en",
+    "tags": ["agents", "coding", "workflow", "engineering"],
+    "enabled": false
+  },
+  {
+    "name": "Vercel Blog",
+    "url": "https://vercel.com/atom",
+    "tier": "T1",
+    "lang": "en",
+    "tags": ["coding", "agents", "product", "workflow"],
+    "enabled": true
+  },
+  {
+    "name": "Qwen Blog",
+    "url": "https://qwenlm.github.io/blog/index.xml",
+    "tier": "T1",
+    "lang": "en",
+    "tags": ["china-models", "us-china", "open-source", "models"],
+    "enabled": true
+  },
+  {
+    "name": "Simon Willison",
+    "url": "https://simonwillison.net/atom/everything/",
+    "tier": "T1_5",
+    "lang": "en",
+    "tags": ["models", "coding", "agents", "tools", "tutorial", "open-source"],
+    "enabled": true
+  },
+  {
+    "name": "One Useful Thing",
+    "url": "https://www.oneusefulthing.org/feed",
+    "tier": "T1_5",
+    "lang": "en",
+    "tags": ["everyday", "productivity", "education", "work", "opinion", "models"],
+    "enabled": true
+  },
+  {
+    "name": "Latent Space",
+    "url": "https://www.latent.space/feed",
+    "tier": "T1_5",
+    "lang": "en",
+    "tags": ["models", "agents", "engineering", "industry", "us-china"],
+    "enabled": true
+  },
+  {
+    "name": "Interconnects (Nathan Lambert)",
+    "url": "https://www.interconnects.ai/feed",
+    "tier": "T1_5",
+    "lang": "en",
+    "tags": ["models", "open-source", "us-china", "china-models", "research", "opinion"],
+    "enabled": true
+  },
+  {
+    "name": "Ahead of AI (Sebastian Raschka)",
+    "url": "https://magazine.sebastianraschka.com/feed",
+    "tier": "T1_5",
+    "lang": "en",
+    "tags": ["research", "models", "open-source", "tutorial", "china-models"],
+    "enabled": true
+  },
+  {
+    "name": "Lil'Log (Lilian Weng)",
+    "url": "https://lilianweng.github.io/index.xml",
+    "tier": "T1_5",
+    "lang": "en",
+    "tags": ["research", "agents", "models", "tutorial"],
+    "enabled": true
+  },
+  {
+    "name": "Eugene Yan",
+    "url": "https://eugeneyan.com/rss/",
+    "tier": "T1_5",
+    "lang": "en",
+    "tags": ["engineering", "agents", "evals", "workflow"],
+    "enabled": true
+  },
+  {
+    "name": "Hamel Husain",
+    "url": "https://hamel.dev/index.xml",
+    "tier": "T1_5",
+    "lang": "en",
+    "tags": ["engineering", "evals", "agents", "coding"],
+    "enabled": true
+  },
+  {
+    "name": "SemiAnalysis",
+    "url": "https://www.semianalysis.com/feed",
+    "tier": "T1_5",
+    "lang": "en",
+    "tags": ["hardware", "us-china", "china-models", "industry", "infra"],
+    "enabled": true
+  },
+  {
+    "name": "Stratechery",
+    "url": "https://stratechery.com/feed/",
+    "tier": "T1_5",
+    "lang": "en",
+    "tags": ["industry", "opinion", "us-china", "business"],
+    "enabled": true
+  },
+  {
+    "name": "The Rundown AI",
+    "url": "https://rss.beehiiv.com/feeds/2R3C6Bt5wj.xml",
+    "tier": "T2",
+    "lang": "en",
+    "tags": ["product", "everyday", "tools", "industry"],
+    "enabled": true
+  },
+  {
+    "name": "Every",
+    "url": "https://every.to/feeds/free.xml",
+    "tier": "T1_5",
+    "lang": "en",
+    "tags": ["everyday", "productivity", "work", "writing", "workflow"],
+    "enabled": true
+  },
+  {
+    "name": "MIT Technology Review AI",
+    "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed",
+    "tier": "T2",
+    "lang": "en",
+    "tags": ["industry", "us-china", "research", "policy", "everyday"],
+    "enabled": true
+  },
+  {
+    "name": "宝玉的分享",
+    "url": "https://baoyu.io/feed.xml",
+    "tier": "T1_5",
+    "lang": "zh",
+    "tags": ["everyday", "coding", "agents", "workflow", "tools", "models", "tutorial"],
+    "enabled": true
+  },
+  {
+    "name": "阮一峰的网络日志",
+    "url": "https://www.ruanyifeng.com/blog/atom.xml",
+    "tier": "T1_5",
+    "lang": "zh",
+    "tags": ["everyday", "tools", "coding", "industry", "tutorial"],
+    "enabled": true
+  },
+  {
+    "name": "少数派",
+    "url": "https://sspai.com/feed",
+    "tier": "T2",
+    "lang": "zh",
+    "tags": ["everyday", "productivity", "workflow", "tools", "work", "education"],
+    "enabled": true
+  },
+  {
+    "name": "机器之心",
+    "url": "https://www.jiqizhixin.com/rss",
+    "tier": "T2",
+    "lang": "zh",
+    "tags": ["models", "china-models", "us-china", "research", "industry", "agents"],
+    "enabled": false
+  },
+  {
+    "name": "量子位",
+    "url": "https://www.qbitai.com/feed",
+    "tier": "T2",
+    "lang": "zh",
+    "tags": ["models", "china-models", "us-china", "industry", "product", "everyday"],
+    "enabled": true
+  },
+  {
+    "name": "36氪",
+    "url": "https://36kr.com/feed",
+    "tier": "T2",
+    "lang": "zh",
+    "tags": ["industry", "china-models", "us-china", "business", "everyday"],
+    "enabled": false
+  }
+]

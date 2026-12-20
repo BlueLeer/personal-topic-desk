@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>全文精译 · Personal Topic Desk</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <meta name="theme-color" id="metaThemeColor" content="#FFFFFF" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Topic Desk" />
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("ai_hot_theme") || "light";
+        document.documentElement.setAttribute("data-theme", t === "dark" ? "dark" : "light");
+        var fs = localStorage.getItem("ai_hot_font_size") || "md";
+        if (fs === "sm" || fs === "md" || fs === "lg") document.documentElement.setAttribute("data-font", fs);
+        var rw = parseInt(localStorage.getItem("ai_hot_article_right_w") || "", 10);
+        if (rw >= 190 && rw <= 400) document.documentElement.style.setProperty("--right-rail-w", rw + "px");
+        var qs = new URLSearchParams(window.location.search);
+        var dir = qs.get("dir");
+        if (dir) {
+          var apiBase = (location.protocol === "http:" || location.protocol === "https:") ? "" : "http://127.0.0.1:8787";
+          window.__PREFETCH_TR = fetch(apiBase + "/api/translations/dir/" + encodeURIComponent(dir), { cache: "no-store" })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .catch(function () { return null; });
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    html, body { background: #FFFFFF; color: #111111; }
+    html[data-theme="dark"], html[data-theme="dark"] body { background: #181816; color: #F5F5F2; }
+    .mobile-header { display: none; }
+    .m-font-pop:not(.open), .lb-mask:not(.open), .toc-sheet-mask:not(.open), [hidden] { display: none !important; }
+    .reader-shell.is-loading { opacity: 0; }
+  </style>
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="article.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
+  <script src="data/issues.js"></script>
+  <script src="vendor/markdown-it.min.js"></script>
+  <script src="vendor/purify.min.js"></script>
+  <script src="article-markdown.js"></script>
+</head>
+<body>
+  <div class="read-progress" id="readProgress" aria-hidden="true"></div>
+
+  <!-- Mobile Sticky Top Bar: Back + TOC + Font + Theme -->
+  <header class="mobile-header">
+    <a class="back-btn" href="index.html" style="padding:6px 8px;">← 返回</a>
+    <div class="mobile-header-actions">
+      <button class="m-chip-btn" id="mTocBtn" type="button" style="display:none;">目录</button>
+      <button class="m-chip-btn" id="mFontBtn" type="button" aria-label="调整字号">字号</button>
+      <button class="icon-action" id="mThemeBtn" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="m-font-pop" id="mFontPop" role="dialog" aria-label="选择阅读字号" hidden>
+    <div class="meta-block-label" style="margin-bottom:8px;">阅读字号</div>
+    <div class="seg-row" role="group" aria-label="移动端字号">
+      <button type="button" class="seg-btn" data-fs="sm">小</button>
+      <button type="button" class="seg-btn" data-fs="md">中</button>
+      <button type="button" class="seg-btn" data-fs="lg">大</button>
+    </div>
+  </div>
+
+  <div class="reader-shell is-loading" id="readerShell">
+    <!-- Left Sticky Metadata & Settings Rail -->
+    <aside class="rail-left">
+      <a class="back-btn" id="backBtn" href="index.html">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>返回列表</span>
+      </a>
+
+      <div class="rail-section">
+        <div>
+          <div class="meta-block-label">来源</div>
+          <div class="meta-block-val" id="metaSource">--</div>
+          <div class="meta-block-sub" id="metaDomain">--</div>
+        </div>
+        <div id="metaDateWrap">
+          <div class="meta-block-label">发布时间</div>
+          <div class="meta-block-val" id="metaDate">--</div>
+          <div class="meta-block-sub" id="metaRel"></div>
+        </div>
+      </div>
+
+      <div class="rail-section">
+        <div>
+          <div class="meta-block-label">外观</div>
+          <div class="seg-row two" role="group" aria-label="切换配色">
+            <button type="button" class="seg-btn" data-theme-opt="light">浅色</button>
+            <button type="button" class="seg-btn" data-theme-opt="dark">夜间</button>
+          </div>
+        </div>
+        <div>
+          <div class="meta-block-label">阅读字号</div>
+          <div class="seg-row" role="group" aria-label="调整字号">
+            <button type="button" class="seg-btn" data-fs="sm">小</button>
+            <button type="button" class="seg-btn" data-fs="md">中</button>
+            <button type="button" class="seg-btn" data-fs="lg">大</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Main Translated Article -->
+    <main class="article-main">
+      <h1 class="art-title" id="artTitle"></h1>
+      <div class="art-byline" id="artByline"></div>
+      <p class="art-subtitle" id="artSubtitle" style="display:none;"></p>
+
+      <details class="ai-guide" id="aiGuideBox" open style="display:none;">
+        <summary>
+          <span class="ai-guide-label"><span class="riso-mark" aria-hidden="true"><i></i><i></i></span><span>AI 导读</span></span>
+          <span class="ai-guide-toggle" aria-hidden="true"></span>
+        </summary>
+        <div class="ai-guide-body" id="artGuide"></div>
+      </details>
+
+      <div class="art-divider"></div>
+
+      <article class="art-prose" id="artProse"></article>
+
+      <div class="art-footer-tools" id="artFooterTools" style="display:none;">
+        <details class="qa-box" id="qaBox" style="display:none;">
+          <summary id="qaSummary">查看译文质检记录</summary>
+          <pre id="qaContent"></pre>
+        </details>
+      </div>
+    </main>
+
+    <!-- Right Sticky Action, TOC & Meta Rail -->
+    <aside class="rail-right" id="rightRail">
+      <div class="right-rail-resizer" id="rightRailResizer" aria-hidden="true" title="拖拽调整右侧栏宽度（双击恢复默认）"></div>
+      <div class="action-row">
+        <a class="btn-origin" id="originBtn" href="#" target="_blank" rel="noopener noreferrer">
+          <span>打开原文</span>
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M6.5 3.5H12.5V9.5M12.2 3.8L4 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </a>
+        <button class="icon-action" id="bmBtn" type="button" aria-label="收藏" title="收藏">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4-6 4z"/></svg>
+        </button>
+        <button class="icon-action" id="copyBtn" type="button" aria-label="复制原文链接" title="复制原文链接">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+      </div>
+
+      <div class="rail-section toc-section" id="tocSection" style="display:none;">
+        <div class="meta-block-label">文章目录</div>
+        <ul class="toc-list" id="tocList"></ul>
+      </div>
+
+      <div class="rail-section" id="metaScoreSection" style="display:none;">
+        <div>
+          <div class="meta-block-label">AI 评分</div>
+          <div class="score-chip">
+            <span>评分</span>
+            <span class="div"></span>
+            <strong id="metaScore">--</strong>
+          </div>
+        </div>
+        <div id="metaTopicsWrap" style="display:none;">
+          <div class="meta-block-label">标签</div>
+          <div class="topic-pills" id="metaTopics"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Full-Screen Image Lightbox -->
+  <div class="lb-mask" id="lbMask" role="dialog" aria-modal="true" aria-label="图片放大预览" hidden>
+    <div class="lb-top">
+      <span id="lbCounter">1 / 1</span>
+      <div class="lb-actions">
+        <a class="lb-btn" id="lbOriginLink" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">查看原帖 ↗</a>
+        <a class="lb-btn" id="lbRawLink" href="#" target="_blank" rel="noopener noreferrer">新窗口打开</a>
+        <button class="lb-btn" id="lbCloseBtn" type="button">关闭 (Esc)</button>
+      </div>
+    </div>
+    <button class="lb-nav prev" id="lbPrevBtn" type="button" aria-label="上一张">‹</button>
+    <img class="lb-img" id="lbImg" src="" alt="" />
+    <button class="lb-nav next" id="lbNextBtn" type="button" aria-label="下一张">›</button>
+    <div class="lb-caption" id="lbCaption"></div>
+  </div>
+
+  <!-- Mobile TOC Bottom Sheet -->
+  <div class="toc-sheet-mask" id="tocSheetMask" role="dialog" aria-modal="true" aria-label="文章目录" hidden>
+    <div class="toc-sheet">
+      <div class="toc-sheet-head">
+        <span>文章目录</span>
+        <button type="button" class="m-chip-btn" id="tocSheetClose">关闭</button>
+      </div>
+      <ul class="toc-list" id="mTocList"></ul>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var API_BASE = (location.protocol === "http:" || location.protocol === "https:") ? "" : "http://127.0.0.1:8787";
+      var params = new URLSearchParams(window.location.search);
+      var targetId = params.get("id");
+      var targetDir = params.get("dir");
+
+      function esc(s) {
+        return String(s || "").replace(/[&<>"']/g, function (c) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+      }
+
+      function copyText(str) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          return navigator.clipboard.writeText(str);
+        }
+        return new Promise(function (resolve, reject) {
+          try {
+            var ta = document.createElement("textarea");
+            ta.value = str;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            resolve();
+          } catch (e) { reject(e); }
+        });
+      }
+
+      // Lightbox state
+      var lbImages = [];
+      var lbIndex = 0;
+      var lbMask = document.getElementById("lbMask");
+      var lbImg = document.getElementById("lbImg");
+      var lbCaption = document.getElementById("lbCaption");
+      var lbCounter = document.getElementById("lbCounter");
+      var lbOriginLink = document.getElementById("lbOriginLink");
+      var lbRawLink = document.getElementById("lbRawLink");
+      var lbPrevBtn = document.getElementById("lbPrevBtn");
+      var lbNextBtn = document.getElementById("lbNextBtn");
+
+      function syncBodyLock() {
+        var anyOpen = lbMask.classList.contains("open") || document.getElementById("tocSheetMask").classList.contains("open");
+        document.documentElement.classList.toggle("modal-open", anyOpen);
+        document.body.classList.toggle("modal-open", anyOpen);
+      }
+
+      function showLightbox(idx) {
+        if (!lbImages.length) return;
+        lbIndex = (idx + lbImages.length) % lbImages.length;
+        var item = lbImages[lbIndex];
+        lbImg.src = item.src;
+        lbImg.alt = item.alt || "";
+        lbCaption.textContent = item.caption || item.alt || "";
+        lbCounter.textContent = (lbIndex + 1) + " / " + lbImages.length;
+        lbRawLink.href = item.src;
+        if (item.linkUrl) {
+          lbOriginLink.href = item.linkUrl;
+          lbOriginLink.style.display = "inline-flex";
+        } else {
+          lbOriginLink.style.display = "none";
+        }
+        var multi = lbImages.length > 1;
+        lbPrevBtn.style.display = multi ? "inline-flex" : "none";
+        lbNextBtn.style.display = multi ? "inline-flex" : "none";
+        lbMask.hidden = false;
+        lbMask.classList.add("open");
+        syncBodyLock();
+      }
+      function closeLightbox() {
+        lbMask.classList.remove("open");
+        lbMask.hidden = true;
+        syncBodyLock();
+      }
+      document.getElementById("lbCloseBtn").addEventListener("click", closeLightbox);
+      lbPrevBtn.addEventListener("click", function (e) { e.stopPropagation(); showLightbox(lbIndex - 1); });
+      lbNextBtn.addEventListener("click", function (e) { e.stopPropagation(); showLightbox(lbIndex + 1); });
+      lbMask.addEventListener("click", function (e) { if (e.target === lbMask) closeLightbox(); });
+      window.addEventListener("keydown", function (e) {
+        if (!lbMask.classList.contains("open")) return;
+        if (e.key === "Escape") closeLightbox();
+        else if (e.key === "ArrowLeft") showLightbox(lbIndex - 1);
+        else if (e.key === "ArrowRight") showLightbox(lbIndex + 1);
+      });
+
+      // Mobile TOC bottom sheet
+      var tocSheetMask = document.getElementById("tocSheetMask");
+      function openTocSheet() { tocSheetMask.hidden = false; tocSheetMask.classList.add("open"); syncBodyLock(); }
+      function closeTocSheet() { tocSheetMask.classList.remove("open"); tocSheetMask.hidden = true; syncBodyLock(); }
+      document.getElementById("mTocBtn").addEventListener("click", openTocSheet);
+      document.getElementById("tocSheetClose").addEventListener("click", closeTocSheet);
+      tocSheetMask.addEventListener("click", function (e) { if (e.target === tocSheetMask) closeTocSheet(); });
+
+      // Mobile Font popover
+      var mFontPop = document.getElementById("mFontPop");
+      var mFontBtn = document.getElementById("mFontBtn");
+      function closeMFontPop() { mFontPop.classList.remove("open"); mFontPop.hidden = true; }
+      mFontBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var willOpen = !mFontPop.classList.contains("open");
+        mFontPop.hidden = !willOpen;
+        mFontPop.classList.toggle("open", willOpen);
+      });
+      document.addEventListener("click", function (e) {
+        if (!mFontPop.contains(e.target) && e.target !== mFontBtn) closeMFontPop();
+      });
+
+      function buildToc(tocItems) {
+        if (!tocItems || tocItems.length < 3) return;
+        // For huge catalogs (>45 headings), keep H2s + first 40 H3s or H2-only if many H2s
+        var filtered = tocItems;
+        if (tocItems.length > 50) {
+          var h2Only = tocItems.filter(function (x) { return x.level === 2; });
+          filtered = h2Only.length >= 3 ? h2Only : tocItems.slice(0, 45);
+        }
+        var html = filtered.map(function (item) {
+          return '<li><a class="toc-link lvl-' + item.level + '" href="#' + esc(item.id) + '" data-toc-id="' + esc(item.id) + '" title="' + esc(item.text) + '">' + esc(item.text) + '</a></li>';
+        }).join("");
+
+        var tocList = document.getElementById("tocList");
+        var mTocList = document.getElementById("mTocList");
+        tocList.innerHTML = html;
+        mTocList.innerHTML = html;
+        document.getElementById("tocSection").style.display = "flex";
+        document.getElementById("mTocBtn").style.display = "inline-flex";
+
+        mTocList.querySelectorAll("a").forEach(function (a) {
+          a.addEventListener("click", closeTocSheet);
+        });
+
+        if ("IntersectionObserver" in window) {
+          var headingEls = filtered.map(function (x) { return document.getElementById(x.id); }).filter(Boolean);
+          var setActive = function (id) {
+            document.querySelectorAll(".toc-link").forEach(function (a) {
+              a.classList.toggle("is-active", a.getAttribute("data-toc-id") === id);
+            });
+          };
+          var io = new IntersectionObserver(function (entries) {
+            entries.forEach(function (ent) {
+              if (ent.isIntersecting) setActive(ent.target.id);
+            });
+          }, { rootMargin: "-10% 0px -75% 0px", threshold: 0 });
+          headingEls.forEach(function (el) { io.observe(el); });
+          if (headingEls[0]) setActive(headingEls[0].id);
+        }
+      }
+
+      function wireProseInteractions(proseEl) {
+        // Lightbox trigger on figure images
+        proseEl.querySelectorAll(".art-figure-img[data-lb-idx]").forEach(function (img) {
+          img.addEventListener("click", function () {
+            var idx = parseInt(img.getAttribute("data-lb-idx"), 10);
+            if (!isNaN(idx)) showLightbox(idx);
+          });
+        });
+
+        // Copy & wrap controls on code / prompt blocks
+        proseEl.querySelectorAll(".md-code-btn").forEach(function (btn) {
+          if (btn.getAttribute("data-toggle-wrap") === "1") {
+            btn.addEventListener("click", function () {
+              var box = btn.closest(".md-code-wrap");
+              if (!box) return;
+              var wrapped = box.classList.toggle("is-wrapped");
+              btn.textContent = wrapped ? "横向滚动" : "自动换行";
+            });
+            return;
+          }
+          btn.addEventListener("click", function () {
+            var txt = btn._copyText || "";
+            var origLbl = btn.getAttribute("data-copy-label") || "复制";
+            copyText(txt).then(function () {
+              btn.textContent = "已复制 ✓";
+              btn.classList.add("is-done");
+              setTimeout(function () {
+                btn.textContent = origLbl;
+                btn.classList.remove("is-done");
+              }, 1600);
+            }).catch(function () {});
+          });
+        });
+
+        // Live search inside long prompt catalog index
+        proseEl.querySelectorAll(".md-catalog-search").forEach(function (inp) {
+          inp.addEventListener("input", function () {
+            var q = inp.value.trim().toLowerCase();
+            var ul = inp.nextElementSibling;
+            if (!ul) return;
+            ul.querySelectorAll("li").forEach(function (li) {
+              li.style.display = (!q || (li.textContent || "").toLowerCase().indexOf(q) !== -1) ? "" : "none";
+            });
+          });
+        });
+      }
+
+      function findArticleInIssues(issuesList) {
+        var matched = null;
+        issuesList.forEach(function (iss) {
+          iss.sections.forEach(function (sec) {
+            sec.items.forEach(function (x) {
+              if (matched) return;
+              if (targetId && x.id === targetId) {
+                matched = Object.assign({}, x, { _secTitle: sec.shortTitle, _issueDate: iss.date });
+              } else if (!targetId && targetDir && x.translation && x.translation.jobDirName === targetDir) {
+                matched = Object.assign({}, x, { _secTitle: sec.shortTitle, _issueDate: iss.date });
+              }
+            });
+          });
+        });
+        return matched;
+      }
+
+      async function init() {
+        var readerShell = document.getElementById("readerShell");
+        var revealTimer = setTimeout(function () {
+          if (readerShell) readerShell.classList.remove("is-loading");
+        }, 400);
+        function revealReader() {
+          clearTimeout(revealTimer);
+          if (readerShell) readerShell.classList.remove("is-loading");
+        }
+
+        var issues = window.AI_HOT_ISSUES || [];
+        var found = findArticleInIssues(issues);
+        if (!found && (targetId || targetDir)) {
+          try {
+            var r = await fetch(API_BASE + "/api/issues", { cache: "no-store" });
+            if (r.ok) {
+              var d = await r.json();
+              if (Array.isArray(d.issues) && d.issues.length) {
+                issues = d.issues;
+                found = findArticleInIssues(issues);
+              }
+            }
+          } catch (e) {}
+        }
+
+        var jobDir = targetDir || (found && found.translation && found.translation.jobDirName) || "";
+        var trData = null;
+        if (jobDir) {
+          try {
+            var trJson = null;
+            if (window.__PREFETCH_TR && jobDir === targetDir) {
+              trJson = await window.__PREFETCH_TR;
+            } else {
+              var trRes = await fetch(API_BASE + "/api/translations/dir/" + encodeURIComponent(jobDir), { cache: "no-store" });
+              if (trRes.ok) trJson = await trRes.json();
+            }
+            if (trJson) trData = trJson.translation || null;
+          } catch (e) {}
+        }
+
+        if (!found && !trData) {
+          document.getElementById("artTitle").textContent = "未找到对应文章";
+          revealReader();
+          return;
+        }
+
+        var proseEl = document.getElementById("artProse");
+        var rendered = null;
+        if (trData && trData.articleZhMdResolved) {
+          rendered = window.ArticleMarkdown.renderArticle(trData.articleZhMdResolved, {
+            apiBase: API_BASE,
+            foldCharLimit: 300,
+            foldItemLimit: 5,
+            imageDims: trData.imageDims || {}
+          });
+          proseEl.innerHTML = "";
+          while (rendered.fragment.firstChild) {
+            proseEl.appendChild(rendered.fragment.firstChild);
+          }
+          lbImages = rendered.images || [];
+          wireProseInteractions(proseEl);
+          buildToc(rendered.toc || []);
+
+          if (trData.qaReportMd) {
+            var stats = trData.imageStats || {};
+            var statParts = [];
+            if (stats.total) {
+              statParts.push("配图 " + stats.total + " 张");
+              if (stats.translated) statParts.push("图内汉化 " + stats.translated);
+            }
+            document.getElementById("qaSummary").textContent =
+              "查看译文质检记录" + (statParts.length ? "（" + statParts.join(" · ") + "）" : "");
+            document.getElementById("artFooterTools").style.display = "flex";
+            document.getElementById("qaBox").style.display = "block";
+            document.getElementById("qaContent").textContent = trData.qaReportMd;
+          }
+        } else {
+          var fallbackMd = found && found.summary ? found.summary : "该文章尚无全文中文译文，请返回列表点击「图文翻译」。";
+          proseEl.innerHTML = window.ArticleMarkdown.renderBasicMarkdown(fallbackMd, { apiBase: API_BASE });
+        }
+
+        // Priority: Full translated H1 -> backend titleZh/title -> card title -> dir
+        var title =
+          (rendered && rendered.titleFromMd) ||
+          (trData && (trData.titleZh || trData.title)) ||
+          (found && found.title) ||
+          jobDir;
+        var url = (trData && trData.url) || (found && found.url) || "#";
+        var author = (trData && trData.author) || (found && found.author) || "未知来源";
+        var authorUrl = (trData && trData.authorUrl) || "";
+        var publishedDate = (trData && trData.publishedAt) || (found && found.date) || "";
+        var brief = (found && found.brief) || "";
+        var metric = (found && found.metric) || "";
+        var score = found && found.score ? found.score : null;
+        var domain = "";
+        try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch (e) { domain = (found && found.handle) || ""; }
+
+        document.title = title + " · Personal Topic Desk";
+        document.getElementById("artTitle").textContent = title;
+
+        // Clean single editorial byline
+        var byParts = [];
+        byParts.push(authorUrl
+          ? '<a href="' + esc(authorUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(author) + '</a>'
+          : '<span>' + esc(author) + '</span>');
+        if (publishedDate) byParts.push('<span>' + esc(publishedDate) + '</span>');
+        if (url && url !== "#") {
+          byParts.push('<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">查看原文 ↗</a>');
+        }
+        document.getElementById("artByline").innerHTML = byParts.join('<span class="art-byline-sep">·</span>');
+
+        // Left metadata rail
+        document.getElementById("metaSource").textContent = author;
+        document.getElementById("metaDomain").textContent = domain || "--";
+        if (publishedDate) {
+          document.getElementById("metaDate").textContent = publishedDate;
+          document.getElementById("metaRel").textContent = metric;
+        } else {
+          document.getElementById("metaDateWrap").style.display = "none";
+        }
+        document.getElementById("originBtn").href = url;
+
+        // AI Guide (collapsible, remembers preference)
+        var guideText = found && found.summary ? found.summary : "";
+        var guideBox = document.getElementById("aiGuideBox");
+        if (guideText) {
+          document.getElementById("artGuide").innerHTML = window.ArticleMarkdown.renderBasicMarkdown(guideText, { apiBase: API_BASE });
+          guideBox.style.display = "block";
+          try {
+            if (localStorage.getItem("ai_hot_guide_open") === "0") guideBox.removeAttribute("open");
+          } catch (e) {}
+          guideBox.addEventListener("toggle", function () {
+            try { localStorage.setItem("ai_hot_guide_open", guideBox.open ? "1" : "0"); } catch (e) {}
+          });
+        } else if (brief) {
+          var subEl = document.getElementById("artSubtitle");
+          subEl.textContent = brief;
+          subEl.style.display = "block";
+        }
+
+        // Right rail AI score & tags
+        if (score !== null) {
+          document.getElementById("metaScore").textContent = String(score);
+          document.getElementById("metaScoreSection").style.display = "flex";
+        }
+        var pills = [];
+        if (found && found.tag) pills.push(found.tag);
+        if (found && Array.isArray(found.channels)) found.channels.forEach(function (c) { pills.push(c); });
+        if (pills.length) {
+          document.getElementById("metaTopics").innerHTML = pills.map(function (t) {
+            return '<span class="topic-pill">' + esc(t) + '</span>';
+          }).join("");
+          document.getElementById("metaTopicsWrap").style.display = "block";
+          document.getElementById("metaScoreSection").style.display = "flex";
+        }
+
+        // Bookmark button synced with index.html
+        var saved = {};
+        try { saved = JSON.parse(localStorage.getItem("ai_hot_saved") || "{}"); } catch (e) {}
+        var bmKey = (found && found.id) || jobDir;
+        var bmBtn = document.getElementById("bmBtn");
+        function syncBm() {
+          var on = !!saved[bmKey];
+          bmBtn.classList.toggle("saved", on);
+          bmBtn.querySelector("svg").setAttribute("fill", on ? "currentColor" : "none");
+        }
+        syncBm();
+        bmBtn.addEventListener("click", function () {
+          if (saved[bmKey]) delete saved[bmKey]; else saved[bmKey] = true;
+          try { localStorage.setItem("ai_hot_saved", JSON.stringify(saved)); } catch (e) {}
+          syncBm();
+        });
+
+        // Copy origin URL
+        var copyBtn = document.getElementById("copyBtn");
+        copyBtn.addEventListener("click", function () {
+          copyText(url).then(function () {
+            copyBtn.title = "已复制原文链接";
+            copyBtn.style.color = "var(--ink-cobalt)";
+            setTimeout(function () {
+              copyBtn.title = "复制原文链接";
+              copyBtn.style.color = "";
+            }, 1500);
+          }).catch(function () {});
+        });
+
+        revealReader();
+      }
+
+      // Theme sync (light / dark)
+      function applyTheme(t) {
+        t = t === "dark" ? "dark" : "light";
+        document.documentElement.setAttribute("data-theme", t);
+        document.querySelectorAll("[data-theme-opt]").forEach(function (b) {
+          b.classList.toggle("on", b.getAttribute("data-theme-opt") === t);
+        });
+        var mTheme = document.getElementById("metaThemeColor");
+        if (mTheme) mTheme.setAttribute("content", t === "dark" ? "#181816" : "#FFFFFF");
+        try { localStorage.setItem("ai_hot_theme", t); } catch (e) {}
+      }
+      document.querySelectorAll("[data-theme-opt]").forEach(function (b) {
+        b.addEventListener("click", function () { applyTheme(b.getAttribute("data-theme-opt")); });
+      });
+      document.getElementById("mThemeBtn").addEventListener("click", function () {
+        applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+      });
+      var savedTheme = "light";
+      try { savedTheme = localStorage.getItem("ai_hot_theme") || "light"; } catch (e) {}
+      applyTheme(savedTheme);
+
+      // Font size sync (sm / md / lg)
+      function applyFont(sz) {
+        if (sz !== "sm" && sz !== "md" && sz !== "lg") sz = "md";
+        document.documentElement.setAttribute("data-font", sz);
+        document.querySelectorAll("[data-fs]").forEach(function (b) {
+          b.classList.toggle("on", b.getAttribute("data-fs") === sz);
+        });
+        try { localStorage.setItem("ai_hot_font_size", sz); } catch (e) {}
+      }
+      document.querySelectorAll("[data-fs]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          applyFont(b.getAttribute("data-fs"));
+          closeMFontPop();
+        });
+      });
+      var savedFs = "md";
+      try { savedFs = localStorage.getItem("ai_hot_font_size") || "md"; } catch (e) {}
+      applyFont(savedFs);
+
+      // Right sidebar drag-to-resize with prose min-width protection (>= 540px)
+      (function initRightRailResizer() {
+        var shell = document.getElementById("readerShell");
+        var resizer = document.getElementById("rightRailResizer");
+        if (!shell || !resizer) return;
+        var MIN_W = 190, DEF_W = 244;
+        function maxAllowedWidth() {
+          var shellW = shell.getBoundingClientRect().width;
+          // Reserve left rail (~210px) + gaps (~90px) + prose min (540px)
+          return Math.max(MIN_W, Math.min(400, Math.floor(shellW - 840)));
+        }
+        function setWidth(w, persist) {
+          var clamped = Math.max(MIN_W, Math.min(maxAllowedWidth(), Math.round(w)));
+          document.documentElement.style.setProperty("--right-rail-w", clamped + "px");
+          if (persist) {
+            try { localStorage.setItem("ai_hot_article_right_w", String(clamped)); } catch (e) {}
+          }
+        }
+        try {
+          var savedW = parseInt(localStorage.getItem("ai_hot_article_right_w") || "", 10);
+          if (savedW >= MIN_W) setWidth(savedW, false);
+        } catch (e) {}
+
+        var dragging = false;
+        resizer.addEventListener("mousedown", function (e) {
+          if (window.innerWidth <= 980) return;
+          e.preventDefault();
+          dragging = true;
+          shell.classList.add("is-resizing");
+          document.body.style.cursor = "col-resize";
+        });
+        window.addEventListener("mousemove", function (e) {
+          if (!dragging) return;
+          var rect = shell.getBoundingClientRect();
+          var padRight = parseFloat(getComputedStyle(shell).paddingRight) || 0;
+          setWidth(rect.right - padRight - e.clientX, false);
+        });
+        window.addEventListener("mouseup", function (e) {
+          if (!dragging) return;
+          dragging = false;
+          shell.classList.remove("is-resizing");
+          document.body.style.cursor = "";
+          var rect = shell.getBoundingClientRect();
+          var padRight = parseFloat(getComputedStyle(shell).paddingRight) || 0;
+          setWidth(rect.right - padRight - e.clientX, true);
+        });
+        resizer.addEventListener("dblclick", function () { setWidth(DEF_W, true); });
+      })();
+
+      // Reading progress bar
+      var progressEl = document.getElementById("readProgress");
+      var ticking = false;
+      window.addEventListener("scroll", function () {
+        if (!ticking) {
+          window.requestAnimationFrame(function () {
+            var d = document.documentElement;
+            var h = d.scrollHeight - d.clientHeight;
+            progressEl.style.transform = "scaleX(" + (h > 0 ? Math.min(1, Math.max(0, (d.scrollTop || document.body.scrollTop) / h)) : 0).toFixed(4) + ")";
+            ticking = false;
+          });
+          ticking = true;
+        }
+      }, { passive: true });
+
+      if ("serviceWorker" in navigator && (location.protocol === "http:" || location.protocol === "https:")) {
+        window.addEventListener("load", function () {
+          navigator.serviceWorker.register("/sw.js").catch(function () {});
+        });
+      }
+
+      // Smart instant back navigation (uses history.back() for zero-jump bfcache restore when returning to index)
+      (function initSmartBack() {
+        var isFromIndex = false;
+        try {
+          if (document.referrer && window.history.length > 1) {
+            var ref = new URL(document.referrer);
+            var sameOrigin = ref.origin === window.location.origin;
+            var p = ref.pathname || "/";
+            isFromIndex = sameOrigin && (p === "/" || /\/index\.html$/i.test(p));
+          }
+        } catch (e) {}
+        if (!isFromIndex) return;
+        document.querySelectorAll("a.back-btn").forEach(function (a) {
+          a.addEventListener("click", function (e) {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            window.history.back();
+          });
+        });
+      })();
+
+      init();
+    })();
+  </script>
+</body>
+</html>

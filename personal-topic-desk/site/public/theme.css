@@ -1,0 +1,204 @@
+/* ==========================================================================
+   Personal Topic Desk — Swiss Risograph Precision Shared Theme Tokens
+   Inspired by oil-ui-gallery Riso: Pure Press White (#FFFFFF) canvas,
+   Newsprint Paper (#F5F5F2) content cards, Two-Spot Ink (Vermilion + Cobalt)
+   with Overprint Violet (#3B2476), and Warm Press-Plate Dark Mode (#181816).
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Semantic Surfaces (Light: White Canvas -> Paper Cards -> White Floating) */
+  --canvas: #FFFFFF;
+  --paper: #F5F5F2;
+  --paper-deep: #EFEFEB;
+  --floating: #FFFFFF;
+
+  /* Legacy Aliases (kept for smooth compatibility across components) */
+  --bg: var(--canvas);
+  --surface: var(--floating);
+  --bg-white: var(--floating);
+  --bg-paper: var(--paper);
+  --bg-paper-deep: var(--paper-deep);
+  --paper-card: var(--paper);
+
+  /* Press Ink Text Hierarchy */
+  --ink: #111111;
+  --ink-black: #111111;
+  --ink-2: #2B2B28;
+  --ink-body: #555551;
+  --ink-3: #555551;
+  --ink-muted: #5F5F5B;
+  --ink-4: #5F5F5B;
+
+  /* Structural Hairlines */
+  --hairline: #E8E8E3;
+  --hairline-strong: #D4D4CC;
+  --line: var(--hairline);
+  --line-strong: var(--hairline-strong);
+
+  /* Two-Spot Risograph Inks + Overprint */
+  --ink-vermilion: #FF3B30;
+  --ink-red-text: #B42318;      /* High-contrast vermilion for small text on light paper (6.02:1) */
+  --ink-cobalt: #1A44E6;
+  --ink-overprint: #3B2476;
+  --accent: var(--ink-cobalt);
+  --accent-soft: rgba(26, 68, 230, 0.08);
+  --vermilion-soft: rgba(255, 59, 48, 0.09);
+
+  /* Pills, Code & Shadows */
+  --pill-bg: var(--paper-deep);
+  --code-bg: var(--paper-deep);
+  --shadow-float: 0 16px 38px rgba(17, 17, 17, 0.12), 0 2px 6px rgba(17, 17, 17, 0.05);
+  --bar-glass: rgba(255, 255, 255, 0.92);
+
+  /* Primary Ink Button Tokens */
+  --btn-dark-bg: #1B1B19;
+  --btn-dark-hover: #2C2C29;
+  --btn-dark-fg: #F7F7F4;
+
+  /* Motion & Radii */
+  --ease-press: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Swiss Typography */
+  --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Layout & Font Scale (default: md) */
+  --rail-w: 232px;
+  --fs-card-title: 18px;
+  --fs-body: 15px;
+  --fs-detail: 15.5px;
+  --fs-prose: 16px;
+  --lh-body: 1.78;
+  --lh-prose: 1.84;
+}
+
+/* Warm Press-Plate Dark Mode */
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: #181816;
+  --paper: #232321;
+  --paper-deep: #2A2A27;
+  --floating: #2D2D29;
+
+  --bg: var(--canvas);
+  --surface: var(--floating);
+  --bg-white: var(--floating);
+  --bg-paper: var(--paper);
+  --bg-paper-deep: var(--paper-deep);
+  --paper-card: var(--paper);
+
+  --ink: #F5F5F2;
+  --ink-black: #F5F5F2;
+  --ink-2: #E4E4DD;
+  --ink-body: #D6D6CF;
+  --ink-3: #D6D6CF;
+  --ink-muted: #AAA9A1;
+  --ink-4: #AAA9A1;
+
+  --hairline: #373733;
+  --hairline-strong: #4A4A44;
+  --line: var(--hairline);
+  --line-strong: var(--hairline-strong);
+
+  --ink-vermilion: #FF7065;
+  --ink-red-text: #FF7065;
+  --ink-cobalt: #8DA5FF;
+  --ink-overprint: #B59BFA;
+  --accent: var(--ink-cobalt);
+  --accent-soft: rgba(141, 165, 255, 0.14);
+  --vermilion-soft: rgba(255, 112, 101, 0.14);
+
+  --pill-bg: var(--paper-deep);
+  --code-bg: var(--paper-deep);
+  --shadow-float: 0 20px 48px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.28);
+  --bar-glass: rgba(24, 24, 22, 0.92);
+
+  --btn-dark-bg: #F5F5F2;
+  --btn-dark-hover: #E2E2DC;
+  --btn-dark-fg: #181816;
+}
+
+/* Font Scale Overrides (synced via ai_hot_font_size) */
+html[data-font="sm"] {
+  --fs-card-title: 16px;
+  --fs-body: 14px;
+  --fs-detail: 14.5px;
+  --fs-prose: 14.5px;
+  --lh-body: 1.7;
+  --lh-prose: 1.76;
+}
+html[data-font="lg"] {
+  --fs-card-title: 20px;
+  --fs-body: 16px;
+  --fs-detail: 17px;
+  --fs-prose: 18px;
+  --lh-body: 1.86;
+  --lh-prose: 1.9;
+}
+
+/* Adaptive Subtle Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(17, 17, 17, 0.16) transparent;
+}
+html[data-theme="dark"] * {
+  scrollbar-color: rgba(245, 245, 242, 0.18) transparent;
+}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(17, 17, 17, 0.16);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(17, 17, 17, 0.3); }
+html[data-theme="dark"] ::-webkit-scrollbar-thumb { background: rgba(245, 245, 242, 0.16); }
+html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover { background: rgba(245, 245, 242, 0.3); }
+
+/* Riso Overprint Brand Mark (explicit overprint violet lens in SVG or CSS) */
+.riso-mark {
+  position: relative;
+  width: 24px;
+  height: 15px;
+  flex-shrink: 0;
+  display: inline-block;
+}
+.riso-mark i {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  top: 1px;
+  mix-blend-mode: multiply;
+}
+.riso-mark i:first-child { left: 0; background: var(--ink-vermilion); }
+.riso-mark i:last-child { left: 9px; background: var(--ink-cobalt); }
+.riso-mark::after {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 2px;
+  width: 4px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--ink-overprint);
+  opacity: 0;
+  pointer-events: none;
+}
+html[data-theme="dark"] .riso-mark i { mix-blend-mode: normal; }
+html[data-theme="dark"] .riso-mark::after { opacity: 1; }
+
+/* Subtle Local Halftone Utility (non-reading accents only) */
+.riso-halftone {
+  background-image: radial-gradient(circle, currentColor 0.65px, transparent 0.85px);
+  background-size: 3px 3px;
+  opacity: 0.07;
+  pointer-events: none;
+}
+html[data-theme="dark"] .riso-halftone { opacity: 0.05; }
