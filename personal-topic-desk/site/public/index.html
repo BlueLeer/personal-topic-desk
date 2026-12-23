@@ -24,6 +24,22 @@
           document.documentElement.style.setProperty("--rail-w", rw + "px");
         }
         if (localStorage.getItem("ai_hot_rail_slim") === "1") document.documentElement.classList.add("rail-slim-init");
+        function syncWco() {
+          var wco = navigator.windowControlsOverlay;
+          var vis = !!(wco && wco.visible);
+          document.documentElement.classList.toggle("has-wco", vis);
+          if (vis) {
+            var r = wco.getTitlebarAreaRect ? wco.getTitlebarAreaRect() : null;
+            var h = (r && r.height > 0) ? Math.round(r.height) : 38;
+            document.documentElement.style.setProperty("--wco-h", h + "px");
+          } else {
+            document.documentElement.style.removeProperty("--wco-h");
+          }
+        }
+        syncWco();
+        if (navigator.windowControlsOverlay && navigator.windowControlsOverlay.addEventListener) {
+          navigator.windowControlsOverlay.addEventListener("geometrychange", syncWco);
+        }
       } catch (e) {}
     })();
   </script>
@@ -32,11 +48,16 @@
     html[data-theme="dark"], html[data-theme="dark"] body { background: #181816; color: #F5F5F2; }
   </style>
   <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="bookmarks.css" />
+  <link rel="stylesheet" href="note.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
   <script src="data/issues.js"></script>
+  <script src="scroll-guard.js"></script>
+  <script src="bookmarks.js"></script>
+  <script src="note.js"></script>
   <style>
     html[data-theme="dark"] .btn-new-topic,
     html[data-theme="dark"] .fs-btn.on {
@@ -151,7 +172,7 @@
       scrollbar-gutter: stable;
       background: var(--canvas);
       border-right: 1px solid var(--hairline);
-      padding: 18px 12px 0;
+      padding: calc(18px + var(--wco-h, env(titlebar-area-height, 0px))) 12px 0;
       display: flex;
       flex-direction: column;
       gap: 16px;
@@ -159,8 +180,48 @@
     }
     .shell.rail-slim .rail,
     html.rail-slim-init .rail {
-      padding: 18px 8px 16px;
+      padding: calc(18px + var(--wco-h, env(titlebar-area-height, 0px))) 8px 16px;
       align-items: center;
+    }
+    @media (display-mode: window-controls-overlay) {
+      .rail {
+        padding-top: calc(max(var(--wco-h, 0px), env(titlebar-area-height, 38px)) + 10px);
+      }
+      .shell.rail-slim .rail,
+      html.rail-slim-init .rail {
+        padding-top: calc(max(var(--wco-h, 0px), env(titlebar-area-height, 38px)) + 10px);
+      }
+      .main {
+        padding-top: calc(max(var(--wco-h, 0px), env(titlebar-area-height, 38px)) + 14px);
+      }
+      .wco-drag-bar {
+        display: block;
+      }
+    }
+    html.has-wco .rail {
+      padding-top: calc(var(--wco-h, 38px) + 10px);
+    }
+    html.has-wco .shell.rail-slim .rail,
+    html.has-wco.rail-slim-init .rail {
+      padding-top: calc(var(--wco-h, 38px) + 10px);
+    }
+    html.has-wco .main {
+      padding-top: calc(var(--wco-h, 38px) + 14px);
+    }
+    .wco-drag-bar {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: var(--wco-h, env(titlebar-area-height, 38px));
+      z-index: 85;
+      -webkit-app-region: drag;
+      app-region: drag;
+      pointer-events: none;
+    }
+    html.has-wco .wco-drag-bar {
+      display: block;
     }
 
     .rail-top {
@@ -199,7 +260,6 @@
       display: none !important;
     }
 
-    /* .riso-mark defined in theme.css */
 
     .icon-btn {
       width: 32px;
@@ -369,12 +429,24 @@
       text-overflow: ellipsis;
       min-width: 0;
     }
+    .rail-settings-meta .eng-status {
+      color: var(--ink-muted);
+      font-weight: 500;
+      transition: color 0.16s ease;
+    }
+    .rail-settings-meta .eng-status.is-online {
+      color: var(--ink-cobalt);
+      font-weight: 600;
+    }
     .settings-pop {
       display: none;
       position: fixed;
       z-index: 96;
       width: 244px;
       max-width: calc(100vw - 20px);
+      max-height: calc(100dvh - 24px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
       padding: 14px;
       border-radius: 14px;
       background: var(--floating);
@@ -391,6 +463,82 @@
       from { opacity: 0; transform: translateY(5px) scale(0.985); }
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
+    .rail-add-btn {
+      width: 100%;
+      height: 38px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .rail-add-btn svg {
+      width: 18px;
+      height: 18px;
+      transition: transform 0.18s var(--ease-press);
+    }
+    .rail-add-btn.is-open svg {
+      transform: rotate(45deg);
+    }
+    .add-pop {
+      display: none;
+      position: fixed;
+      z-index: 97;
+      width: 244px;
+      max-width: calc(100vw - 20px);
+      padding: 6px;
+      border-radius: 14px;
+      background: var(--floating);
+      border: 1px solid var(--hairline-strong);
+      box-shadow: var(--shadow-float);
+      flex-direction: column;
+      gap: 4px;
+    }
+    .add-pop.open {
+      display: flex;
+      animation: settingsPopIn 0.15s var(--ease-press);
+    }
+    .add-pop-item {
+      width: 100%;
+      border: 1px solid transparent;
+      background: transparent;
+      border-radius: 10px;
+      padding: 9px 10px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      text-align: left;
+      color: var(--ink-black);
+      font: inherit;
+      cursor: pointer;
+      transition: background-color 0.14s ease, border-color 0.14s ease;
+    }
+    .add-pop-item:hover {
+      background: var(--paper);
+      border-color: var(--hairline);
+    }
+    .add-pop-ico {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--paper);
+      border: 1px solid var(--hairline);
+      color: var(--ink-black);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .add-pop-item:hover .add-pop-ico {
+      background: var(--floating);
+      color: var(--ink-cobalt);
+      border-color: var(--hairline-strong);
+    }
+    .add-pop-ico svg { width: 15px; height: 15px; }
+    .add-pop-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .add-pop-title { font-size: 13px; font-weight: 600; color: var(--ink-black); line-height: 1.3; }
+    .add-pop-desc { font-size: 11.5px; color: var(--ink-muted); line-height: 1.35; }
     .settings-pop .nav-group-label {
       padding: 0 2px 5px;
     }
@@ -405,6 +553,14 @@
     }
     .fs-seg.two {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .fs-seg.five {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    .fs-seg.five .fs-btn {
+      padding: 4px 2px;
+      font-size: 11.5px;
+      white-space: nowrap;
     }
     .slim-theme-btn {
       display: none;
@@ -992,6 +1148,7 @@
       font-variant-numeric: tabular-nums;
     }
     .score-pill.hi .sp-num { color: var(--ink-red-text); }
+    .score-pill.manual .sp-num { font-family: var(--font-sans); font-weight: 600; color: var(--ink-cobalt); }
     .tier-badge {
       display: inline-block;
       margin-left: 6px;
@@ -1282,6 +1439,7 @@
       flex-shrink: 0;
     }
     .tc-badge.collect { background: rgba(255, 59, 48, 0.1); color: var(--ink-vermilion); }
+    .tc-badge.ingest { background: rgba(26, 68, 230, 0.1); color: var(--ink-cobalt); }
     .tc-badge.translate { background: rgba(26, 68, 230, 0.1); color: var(--ink-cobalt); }
     .tc-eng {
       font-family: var(--font-mono);
@@ -1694,22 +1852,51 @@
     .modal-mask {
       position: fixed; inset: 0; background: rgba(17, 17, 17, 0.45);
       display: none; align-items: center; justify-content: center; z-index: 100; padding: 18px;
-      touch-action: none;
     }
     .modal-mask.open { display: flex; }
     .modal {
       width: 100%; max-width: 460px; max-height: 88dvh; overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
       background: var(--floating); box-shadow: var(--shadow-float);
       border-radius: 16px; border: 1px solid var(--hairline); padding: 22px;
-      touch-action: pan-y;
+    }
+    @media (max-width: 980px) {
+      .modal-mask {
+        top: var(--vv-top, 0px);
+        left: var(--vv-left, 0px);
+        right: auto;
+        bottom: auto;
+        width: var(--vvw, 100vw);
+        height: var(--vvh, 100dvh);
+        padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+      }
+      html.kb-open .modal-mask {
+        padding: max(8px, env(safe-area-inset-top)) 10px 8px;
+        align-items: flex-start;
+      }
+      .modal {
+        max-width: 100%;
+        max-height: 100%;
+        padding: 18px 16px;
+      }
+      .task-pop {
+        max-height: calc(var(--vvh, 100dvh) - max(20px, env(safe-area-inset-top)) - 16px);
+      }
+      .tp-body {
+        -webkit-overflow-scrolling: touch;
+      }
     }
     .modal h3 { font-size: 17px; font-weight: 600; letter-spacing: -0.015em; margin-bottom: 14px; }
     .field { margin-bottom: 12px; }
     .field label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px; }
-    .field input {
+    .field input,
+    .field select,
+    .field textarea {
       width: 100%; padding: 9px 12px; border-radius: 8px;
       border: 1px solid var(--hairline); background: var(--paper); color: var(--ink-black); font: inherit; font-size: 13.5px;
     }
+    .field textarea { resize: vertical; min-height: 62px; line-height: 1.5; }
     .field input[type="checkbox"] {
       width: auto;
       padding: 0;
@@ -1717,7 +1904,9 @@
       accent-color: var(--ink-cobalt);
       cursor: pointer;
     }
-    .field input:focus { outline: none; border-color: var(--ink-cobalt); background: var(--floating); }
+    .field input:focus,
+    .field select:focus,
+    .field textarea:focus { outline: none; border-color: var(--ink-cobalt); background: var(--floating); }
     .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
     .btn-ghost {
       padding: 8px 16px; border-radius: 999px; border: 1px solid var(--ink-black);
@@ -1840,17 +2029,22 @@
       .desktop-toggle-btn { display: none !important; }
       .mobile-close-btn { display: inline-flex !important; }
       .mobile-bar { display: flex; }
+      html.has-wco .mobile-bar {
+        padding-top: var(--wco-h, 38px);
+        height: calc(54px + var(--wco-h, 38px));
+      }
 
       .rail, .shell.rail-slim .rail {
         position: fixed;
-        top: 0; left: 0;
+        top: var(--vv-top, 0px); left: 0;
         width: min(280px, 82vw);
-        height: 100dvh;
-        padding: 18px 14px 0;
+        height: var(--vvh, 100dvh);
+        padding: calc(18px + var(--wco-h, 0px)) 14px 0;
         align-items: stretch;
         transform: translateX(-100%);
         transition: transform 0.24s var(--ease-press);
         box-shadow: 12px 0 32px rgba(17, 17, 17, 0.14);
+        -webkit-overflow-scrolling: touch;
       }
       .rail.open, .shell.rail-slim .rail.open { transform: translateX(0); }
       .shell.rail-slim .brand { display: inline-flex !important; }
@@ -1910,6 +2104,7 @@
   </style>
 </head>
 <body>
+  <div class="wco-drag-bar" aria-hidden="true"></div>
   <div class="progress-bar" id="progressBar" aria-hidden="true"></div>
 
   <div class="mobile-bar">
@@ -1920,7 +2115,7 @@
         </svg>
       </button>
       <a class="brand" href="index.html" title="Personal Topic Desk">
-        <span class="riso-mark" aria-hidden="true"><i></i><i></i></span>
+        <img src="/icons/icon.svg" width="28" height="28" alt="" />
         <span>Topic Desk</span>
       </a>
     </div>
@@ -1943,7 +2138,7 @@
     <aside class="rail" id="railNav" aria-label="主导航">
       <div class="rail-top">
         <a class="brand" href="index.html" title="Personal Topic Desk">
-          <span class="riso-mark" aria-hidden="true"><i></i><i></i></span>
+          <img src="/icons/icon.svg" width="28" height="28" alt="" />
           <span class="brand-text">Topic Desk</span>
         </a>
         <button class="icon-btn desktop-toggle-btn" id="desktopToggleBtn" type="button" aria-label="折叠侧边栏" title="折叠/展开侧边栏">
@@ -1987,6 +2182,16 @@
       </button>
 
       <div class="rail-extra">
+        <button class="btn-new-topic rail-add-btn" id="railAddBtn" type="button" aria-label="新增采集或手动收编" aria-expanded="false" aria-haspopup="menu" aria-controls="addPop" title="新增：新主题采集 / 手动收编链接">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+        <button class="btn-ghost" id="pwaInstallBtn" type="button" style="width:100%;display:none;justify-content:center;align-items:center;gap:6px;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          <span>安装桌面应用</span>
+        </button>
         <button class="rail-settings-btn" id="railSettingsBtn" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="settingsPop" title="调整默认 CLI 引擎、外观与字号">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="4" y1="7" x2="20" y2="7"></line>
@@ -1997,12 +2202,6 @@
           <span>设置</span>
           <span class="rail-settings-meta" id="railSettingsMeta">agy · 浅色 · 中</span>
         </button>
-        <button class="btn-new-topic" id="railNewTopicBtn" type="button" style="width:100%;">+ 新主题采集</button>
-        <button class="btn-ghost" id="pwaInstallBtn" type="button" style="width:100%;display:none;justify-content:center;align-items:center;gap:6px;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-          <span>安装桌面应用</span>
-        </button>
-        <div class="srv-status"><span class="srv-dot" id="srvDot"></span><span id="srvText">检测后端中…</span></div>
       </div>
       <div class="rail-resizer" id="railResizer" aria-hidden="true" title="拖拽调整菜单栏宽度（双击恢复默认）"></div>
     </aside>
@@ -2047,12 +2246,16 @@
       <div class="field">
         <label>采集渠道</label>
         <div class="ch-checks" id="tChannels">
+          <label title="匿名只读补充近 24h~7 天多源热点，仅限个人非商业自用"><input type="checkbox" id="chAihot" value="AIHOT" /> AIHOT 热点库</label>
           <label><input type="checkbox" id="chTavilyX" value="X" /> X (Tavily)</label>
           <label><input type="checkbox" value="RSS" checked /> RSS</label>
           <label><input type="checkbox" value="Hacker News" checked /> Hacker News</label>
           <label><input type="checkbox" value="GitHub" checked /> GitHub</label>
           <label><input type="checkbox" value="Web" checked /> Web</label>
           <label><input type="checkbox" value="Reddit" /> Reddit</label>
+        </div>
+        <div id="aihotHintText" style="display:none;margin-top:6px;font-size:11.5px;color:var(--ink-muted);line-height:1.45;">
+          AIHOT 热点库：匿名只读补充近 24h~7 天多源 AI 热点与一手原文链接（无需 Key，仅限个人非商业自用，遵循 <a href="https://aihot.news/terms" target="_blank" rel="noopener noreferrer" style="color:var(--ink-cobalt);text-decoration:none;">aihot.news/terms ↗</a>）
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:12px;color:var(--ink-muted);">
           <span id="tavilyStatusText">Tavily 免费检索：检测中…</span>
@@ -2072,7 +2275,9 @@
       </div>
       <div class="field">
         <label>时间范围</label>
-        <div class="fs-seg" id="collectWinSeg" role="group" aria-label="选择采集时间范围">
+        <div class="fs-seg five" id="collectWinSeg" role="group" aria-label="选择采集时间范围">
+          <button type="button" class="fs-btn" data-c-win="1">近 1 天</button>
+          <button type="button" class="fs-btn" data-c-win="3">近 3 天</button>
           <button type="button" class="fs-btn on" data-c-win="10">近 10 天</button>
           <button type="button" class="fs-btn" data-c-win="30">近 30 天</button>
           <button type="button" class="fs-btn" data-c-win="90">近 90 天</button>
@@ -2096,6 +2301,76 @@
       <div class="modal-actions">
         <button class="btn-ghost" id="closeModal" type="button">取消</button>
         <button class="btn-new-topic" id="submitTopic" type="button">开始采集</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual Ingest Single URL Modal -->
+  <div class="modal-mask" id="ingestModalMask">
+    <div class="modal">
+      <h3>手动收编漏网文章</h3>
+      <div class="field">
+        <label for="ingUrl">文章链接（必填）</label>
+        <input id="ingUrl" type="url" placeholder="粘贴网页文章、OpenAI/博客、GitHub 或 X 链接…" autocomplete="off" />
+      </div>
+      <div class="field">
+        <label for="ingIssue">归属专题</label>
+        <select id="ingIssue"></select>
+      </div>
+      <div class="field" id="ingNewTopicField" style="display:none;">
+        <label for="ingNewTopicName">新专题名称</label>
+        <input id="ingNewTopicName" placeholder="例如：AI 安全与目标漂移 / 手动收编精选" />
+      </div>
+      <div class="field">
+        <label>放入板块</label>
+        <div class="fs-seg" id="ingSecSeg" role="group" aria-label="选择板块">
+          <button type="button" class="fs-btn on" data-ing-sec="auto">自动判断</button>
+          <button type="button" class="fs-btn" data-ing-sec="sec1">工具与玩法</button>
+          <button type="button" class="fs-btn" data-ing-sec="sec2">深度与动态</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>卡片生成方式</label>
+        <div class="fs-seg two" id="ingAiSeg" role="group" aria-label="选择摘要生成方式">
+          <button type="button" class="fs-btn on" data-ing-ai="1">AI 中文卡片（推荐）</button>
+          <button type="button" class="fs-btn" data-ing-ai="0">极速抓取（2 秒）</button>
+        </div>
+      </div>
+      <div class="field" id="ingEngField">
+        <label>卡片生成 CLI 引擎</label>
+        <div class="fs-seg two" id="ingEngSeg" role="group" aria-label="选择收编 CLI 引擎">
+          <button type="button" class="fs-btn on" data-ing-eng="agy">agy（Antigravity）</button>
+          <button type="button" class="fs-btn" data-ing-eng="codex">codex（Codex CLI）</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="ingTitle">自定义标题（可选，留空自动抓取）</label>
+        <input id="ingTitle" placeholder="留空将自动从原网页提取或由 AI 拟定中文标题" />
+      </div>
+      <div class="field">
+        <label for="ingNote">收编备注 / 摘要补充（可选）</label>
+        <textarea id="ingNote" placeholder="可补充一句为什么收编这篇文章，留空则自动抓取原网页正文"></textarea>
+      </div>
+      <div class="field">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0;">
+            <input type="checkbox" id="ingAlsoBm" style="width:auto;" />
+            <span>同时收藏到学习库</span>
+          </label>
+          <button type="button" class="ltag-pill add-ghost" id="ingPickTagsBtn" style="margin:0;">＋ 添加学习标签</button>
+        </div>
+        <div class="ltag-row" id="ingDraftTagsRow" style="display:none;margin-top:8px;"></div>
+      </div>
+      <div class="field">
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="ingAutoTr" style="width:auto;" />
+          <span>收编完成后立即加入全文精译队列（保留原图模式）</span>
+        </label>
+      </div>
+      <div id="ingModalMsg" style="font-family:var(--font-mono);font-size:12px;color:var(--ink-cobalt);min-height:16px;"></div>
+      <div class="modal-actions">
+        <button class="btn-ghost" id="closeIngestModal" type="button">取消</button>
+        <button class="btn-new-topic" id="submitIngestBtn" type="button">收编入库</button>
       </div>
     </div>
   </div>
@@ -2149,6 +2424,33 @@
   <div class="task-pop-mask" id="taskPopMask"></div>
   <div class="task-pop" id="taskPop" role="dialog" aria-modal="true" aria-label="任务详细进度"></div>
 
+  <div class="add-pop" id="addPop" role="menu" aria-label="新增操作">
+    <button class="add-pop-item" id="railNewTopicBtn" type="button" role="menuitem">
+      <span class="add-pop-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="M21 21l-4.3-4.3"></path>
+        </svg>
+      </span>
+      <span class="add-pop-body">
+        <span class="add-pop-title">新主题采集</span>
+        <span class="add-pop-desc">输入任意主题，多源抓取、盲评成刊</span>
+      </span>
+    </button>
+    <button class="add-pop-item" id="railIngestBtn" type="button" role="menuitem">
+      <span class="add-pop-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+        </svg>
+      </span>
+      <span class="add-pop-body">
+        <span class="add-pop-title">手动收编链接</span>
+        <span class="add-pop-desc">粘贴漏网重磅文章 URL，直接入专题</span>
+      </span>
+    </button>
+  </div>
+
   <div class="settings-pop" id="settingsPop" role="dialog" aria-label="偏好设置">
     <div>
       <div class="nav-group-label">默认 CLI 引擎</div>
@@ -2171,6 +2473,13 @@
         <button type="button" class="fs-btn on" data-fs="md">中</button>
         <button type="button" class="fs-btn" data-fs="lg">大</button>
       </div>
+    </div>
+    <div class="settings-switch-row">
+      <div>
+        <div class="settings-switch-lbl">网页便签</div>
+        <div class="settings-switch-sub">悬浮书写 · Markdown</div>
+      </div>
+      <button type="button" class="note-switch" id="noteToggleSwitch" role="switch" aria-checked="false" aria-label="开启或关闭网页便签"></button>
     </div>
   </div>
 
@@ -2198,6 +2507,7 @@
       var curTopic = "ALL";     // "ALL" or issue.topicId
       var curView = "all";      // "all" | "saved"
       var curPill = "ALL";      // "ALL" | section shortTitle | channel
+      var curLearningTag = "ALL"; // "ALL" | "__uncat__" | tagName (in saved view)
       var curSource = "ALL";    // mobile/rail source filter
       var curTrFilter = "ALL";  // "ALL" | "translated" | "untranslated"
       var query = "";
@@ -2208,8 +2518,10 @@
       var openIds = {};
       var collapsedDays = {};
       try { collapsedDays = JSON.parse(localStorage.getItem("ai_hot_collapsed_days") || "{}"); } catch (e) {}
-      var savedIds = {};
-      try { savedIds = JSON.parse(localStorage.getItem("ai_hot_saved") || "{}"); } catch (e) {}
+
+      var BM = window.TopicBookmarks;
+      if (BM) BM.setApiBase(API_BASE);
+      var cardLookupByUrl = {};
 
       function esc(s) {
         return String(s || "").replace(/[&<>"']/g, function (c) {
@@ -2222,8 +2534,33 @@
           return "<p>" + h + "</p>";
         }).join("");
       }
-      function saveBookmarks() {
-        try { localStorage.setItem("ai_hot_saved", JSON.stringify(savedIds)); } catch (e) {}
+      function isUrlSaved(url) { return !!(BM && BM.isSaved(url)); }
+      function getUrlLearningTags(url) { return BM ? BM.getTags(url) : []; }
+
+      function closeAddPop() {
+        var pop = document.getElementById("addPop");
+        var btn = document.getElementById("railAddBtn");
+        if (pop) pop.classList.remove("open");
+        if (btn) {
+          btn.classList.remove("is-open");
+          btn.setAttribute("aria-expanded", "false");
+        }
+      }
+      function positionAddPop() {
+        var pop = document.getElementById("addPop");
+        var btn = document.getElementById("railAddBtn");
+        if (!pop || !btn) return;
+        var rect = btn.getBoundingClientRect();
+        var vw = window.innerWidth;
+        var vh = window.innerHeight;
+        var popW = Math.min(vw - 20, Math.max(232, Math.round(rect.width)));
+        pop.style.width = popW + "px";
+        var popH = pop.offsetHeight || 128;
+        var left = Math.max(10, Math.min(vw - popW - 10, Math.round(rect.left)));
+        var top = Math.round(rect.top - popH - 10);
+        if (top < 10) top = Math.min(vh - popH - 10, Math.round(rect.bottom + 8));
+        pop.style.left = left + "px";
+        pop.style.top = Math.max(10, top) + "px";
       }
 
       function closeSettingsPop() {
@@ -2257,7 +2594,17 @@
         var t = document.documentElement.getAttribute("data-theme") === "dark" ? "夜间" : "浅色";
         var fs = document.documentElement.getAttribute("data-font") || "md";
         var fsLbl = fs === "sm" ? "小" : (fs === "lg" ? "大" : "中");
-        meta.textContent = defaultEngine + " · " + t + " · " + fsLbl;
+        var isEngOnline = !!(backendOnline && availableEngines[defaultEngine] !== false);
+        meta.innerHTML =
+          '<span class="eng-status' + (isEngOnline ? " is-online" : "") + '">' + esc(defaultEngine) + '</span>' +
+          ' · ' + esc(t) + ' · ' + esc(fsLbl);
+        var btn = document.getElementById("railSettingsBtn");
+        if (btn) {
+          var statusDesc = backendOnline
+            ? (isEngOnline ? ("后端在线 · " + defaultEngine + " 可用") : ("后端在线 · " + defaultEngine + " 离线"))
+            : "后端离线（静态模式）";
+          btn.title = statusDesc + " — 点击调整引擎、外观与字号";
+        }
       }
 
       function openMobileRail() {
@@ -2266,6 +2613,7 @@
         document.body.style.overflow = "hidden";
       }
       function closeMobileRail() {
+        closeAddPop();
         closeSettingsPop();
         document.getElementById("railNav").classList.remove("open");
         document.getElementById("railMask").classList.remove("open");
@@ -2281,7 +2629,7 @@
       }
 
       function renderSidebar() {
-        var savedCnt = Object.keys(savedIds).length;
+        var savedCnt = BM ? BM.getState().totalCount : 0;
         var totalCnt = issues.reduce(function (acc, it) {
           return acc + it.sections[0].items.length + it.sections[1].items.length;
         }, 0);
@@ -2301,6 +2649,14 @@
             curDay = "ALL";
             curTopic = "ALL";
             curPill = "ALL";
+            if (curView === "saved") {
+              curLearningTag = "ALL";
+              curSource = "ALL";
+              curTrFilter = "ALL";
+              query = "";
+              var si = document.getElementById("siteSearch");
+              if (si) si.value = "";
+            }
             closeMobileRail();
             render();
           });
@@ -2449,6 +2805,114 @@
       }
 
       function renderPills() {
+        var searchEl = document.getElementById("siteSearch");
+        if (searchEl) {
+          searchEl.placeholder = curView === "saved" ? "搜索收藏、标签…" : "搜索标题、摘要…";
+        }
+        var q = query.trim().toLowerCase();
+
+        // In "收藏" view, reuse #pillTrack as personal Learning Tags filter bar (zero sidebar bloat)
+        if (curView === "saved") {
+          var liveIssueMapP = {};
+          issues.forEach(function (iss) {
+            (iss.sections || []).forEach(function (sec) {
+              (sec.items || []).forEach(function (it) {
+                var nu = BM ? BM.normalizeUrl(it.url) : (it.url || "");
+                if (nu && !liveIssueMapP[nu]) liveIssueMapP[nu] = it;
+              });
+            });
+          });
+          var bmSt = BM ? BM.getState() : { list: [], tags: [], uncategorizedCount: 0 };
+          var scopedRecs = (bmSt.list || []).filter(function (rec) {
+            var c = rec.card || rec.snapshot || {};
+            var nu = BM ? BM.normalizeUrl(rec.url || c.url) : (rec.url || c.url || "");
+            if (nu && liveIssueMapP[nu] && liveIssueMapP[nu].translation) {
+              c = Object.assign({}, c, { translation: liveIssueMapP[nu].translation });
+            }
+            var chs = Array.isArray(c.channels) ? c.channels : [];
+            var ltags = Array.isArray(rec.learningTags) ? rec.learningTags : [];
+            if (curSource !== "ALL" && chs.indexOf(curSource) === -1) return false;
+            if (curTrFilter === "translated" && !isItemTranslated(c)) return false;
+            if (curTrFilter === "untranslated" && isItemTranslated(c)) return false;
+            if (q && (String(c.title || "") + " " + String(c.brief || "") + " " + String(c.author || "") + " " + String(c.tag || "") + " " + chs.join(" ") + " " + ltags.join(" ")).toLowerCase().indexOf(q) === -1) return false;
+            return true;
+          });
+
+          var uncatCnt = 0;
+          var tagCntMap = {};
+          scopedRecs.forEach(function (rec) {
+            var ltags = Array.isArray(rec.learningTags) ? rec.learningTags : [];
+            if (!ltags.length) { uncatCnt++; return; }
+            ltags.forEach(function (t) {
+              var low = String(t).toLowerCase();
+              tagCntMap[low] = (tagCntMap[low] || 0) + 1;
+            });
+          });
+
+          var allTags = (bmSt.tags || []).slice();
+          var MAX_VISIBLE_TAGS = 6;
+          var visibleTags = allTags.slice(0, MAX_VISIBLE_TAGS);
+          if (curLearningTag !== "ALL" && curLearningTag !== "__uncat__") {
+            var actLow = curLearningTag.toLowerCase();
+            if (!visibleTags.some(function (t) { return t.name.toLowerCase() === actLow; })) {
+              var foundTag = allTags.find(function (t) { return t.name.toLowerCase() === actLow; });
+              if (foundTag) visibleTags.push(foundTag);
+            }
+          }
+
+          var htmlParts = [];
+          htmlParts.push(
+            '<button type="button" class="pill-tab' + (curLearningTag === "ALL" ? " active" : "") + '" data-ltag-pill="ALL">' +
+              '<span>全部</span><span class="pill-cnt">' + scopedRecs.length + '</span>' +
+            '</button>'
+          );
+          if (uncatCnt > 0 || bmSt.uncategorizedCount > 0 || curLearningTag === "__uncat__") {
+            htmlParts.push(
+              '<button type="button" class="pill-tab' + (curLearningTag === "__uncat__" ? " active" : "") + (uncatCnt === 0 ? " is-zero" : "") + '" data-ltag-pill="__uncat__">' +
+                '<span>未分类</span><span class="pill-cnt">' + uncatCnt + '</span>' +
+              '</button>'
+            );
+          }
+          visibleTags.forEach(function (t) {
+            var cnt = tagCntMap[t.name.toLowerCase()] || 0;
+            var act = curLearningTag !== "ALL" && curLearningTag !== "__uncat__" && curLearningTag.toLowerCase() === t.name.toLowerCase();
+            htmlParts.push(
+              '<button type="button" class="pill-tab' + (act ? " active" : "") + (cnt === 0 ? " is-zero" : "") + '" data-ltag-pill="' + esc(t.name) + '">' +
+                '<span>' + esc(t.name) + '</span><span class="pill-cnt">' + cnt + '</span>' +
+              '</button>'
+            );
+          });
+          if (allTags.length > MAX_VISIBLE_TAGS) {
+            htmlParts.push(
+              '<button type="button" class="pill-tab" id="moreLtagsBtn"><span>更多 ⌄</span><span class="pill-cnt">' + allTags.length + '</span></button>'
+            );
+          }
+
+          document.getElementById("pillTrack").innerHTML = htmlParts.join("");
+          document.querySelectorAll("[data-ltag-pill]").forEach(function (b) {
+            b.addEventListener("click", function () {
+              curLearningTag = b.getAttribute("data-ltag-pill") || "ALL";
+              renderTimeline();
+              renderPills();
+            });
+          });
+          var moreBtn = document.getElementById("moreLtagsBtn");
+          if (moreBtn && BM) {
+            moreBtn.addEventListener("click", function (e) {
+              e.stopPropagation();
+              BM.openMoreTagsPicker(moreBtn, {
+                activeTag: (curLearningTag !== "ALL" && curLearningTag !== "__uncat__") ? curLearningTag : "",
+                onSelect: function (tagName) {
+                  curLearningTag = tagName;
+                  renderTimeline();
+                  renderPills();
+                }
+              });
+            });
+          }
+          return;
+        }
+
         var pills = ["ALL"];
         if (curDay !== "ALL" || curTopic !== "ALL") {
           issues.forEach(function (x) {
@@ -2464,14 +2928,12 @@
         });
 
         // Compute live article counts for the current view/day/topic/source/search scope
-        var q = query.trim().toLowerCase();
         var scopedItems = [];
         issues.forEach(function (issue) {
           if (curDay !== "ALL" && issue.date !== curDay) return;
           if (curTopic !== "ALL" && issue.topicId !== curTopic) return;
           issue.sections.forEach(function (sec) {
             sec.items.forEach(function (x) {
-              if (curView === "saved" && !savedIds[x.id]) return;
               if (curSource !== "ALL" && x.channels.indexOf(curSource) === -1) return;
               if (curTrFilter === "translated" && !isItemTranslated(x)) return;
               if (curTrFilter === "untranslated" && isItemTranslated(x)) return;
@@ -2513,7 +2975,9 @@
         var titleEl = document.getElementById("pageTitle");
         var headDelBtn = document.getElementById("headDeleteBtn");
         if (curView === "saved") {
-          titleEl.textContent = "我的收藏";
+          if (curLearningTag === "__uncat__") titleEl.textContent = "我的收藏 · 未分类";
+          else if (curLearningTag !== "ALL") titleEl.textContent = "我的收藏 · " + curLearningTag;
+          else titleEl.textContent = "我的收藏";
           if (headDelBtn) headDelBtn.style.display = "none";
         } else if (curTopic !== "ALL") {
           var tf = issues.find(function (x) { return x.topicId === curTopic; });
@@ -2563,21 +3027,52 @@
 
         var q = query.trim().toLowerCase();
         var html = "";
+        cardLookupByUrl = {};
+
+        function buildLearningTagsHtml(x, inSavedView) {
+          var ltags = getUrlLearningTags(x.url);
+          var normU = BM ? BM.normalizeUrl(x.url) : x.url;
+          if (!ltags.length) {
+            if (!inSavedView) return "";
+            return '<div class="ltag-row">' +
+              '<button type="button" class="ltag-pill add-ghost" data-ltag-edit="' + esc(normU) + '">＋ 添加标签</button>' +
+              (x._archiveDeleted ? '<span class="ltag-pill is-archived">原归档已删 · 快照保留</span>' : '') +
+            '</div>';
+          }
+          var shown = ltags.slice(0, 2);
+          var extraCnt = ltags.length - shown.length;
+          return '<div class="ltag-row">' +
+            shown.map(function (t) {
+              return '<button type="button" class="ltag-pill" data-ltag-jump="' + esc(t) + '" title="按学习标签「' + esc(t) + '」查看">' + esc(t) + '</button>';
+            }).join("") +
+            (extraCnt > 0 ? '<button type="button" class="ltag-pill more" data-ltag-edit="' + esc(normU) + '" title="查看或编辑全部学习标签">+' + extraCnt + '</button>' : '') +
+            (x._archiveDeleted ? '<span class="ltag-pill is-archived">原归档已删 · 快照保留</span>' : '') +
+          '</div>';
+        }
 
         function buildCardSlotHtml(x) {
+          var normU = BM ? BM.normalizeUrl(x.url) : (x.url || x.id);
+          if (normU) cardLookupByUrl[normU] = x;
           var isOpen = !!openIds[x.id];
-          var isSaved = !!savedIds[x.id];
+          var isSaved = isUrlSaved(x.url);
           var tr = x.translation || {};
           var trStatus = tr.status || (x.hasTranslation ? "completed" : "idle");
           var trJobId = tr.jobId || "";
-          if (!trJobId) {
-            for (var kIdx = 0; kIdx < taskOrder.length; kIdx++) {
-              var tRec = taskStore[taskOrder[kIdx]];
-              if (tRec && tRec.job && tRec.job.kind === "translate") {
-                var tp = tRec.job.params || {};
-                if (tp.articleId === x.id || (tp.url && tp.url === x.url)) {
+          // Live queued/running job in taskStore must always override a stale failed/idle card jobId (e.g. right after clicking retry in saved view)
+          for (var kIdx = 0; kIdx < taskOrder.length; kIdx++) {
+            var tRec = taskStore[taskOrder[kIdx]];
+            if (tRec && tRec.job && tRec.job.kind === "translate") {
+              var tp = tRec.job.params || {};
+              var tpNorm = (tp.url && BM) ? BM.normalizeUrl(tp.url) : (tp.url || "");
+              if ((tp.articleId && tp.articleId === x.id) || (tpNorm && normU && tpNorm === normU) || (tp.url && tp.url === x.url)) {
+                if (tRec.job.status === "queued" || tRec.job.status === "running") {
                   trJobId = tRec.job.id;
-                  if (tRec.job.status === "queued" || tRec.job.status === "running") trStatus = tRec.job.status;
+                  trStatus = tRec.job.status;
+                  break;
+                }
+                if (!trJobId) {
+                  trJobId = tRec.job.id;
+                  if (tRec.job.status === "failed" && trStatus !== "completed") trStatus = "failed";
                   break;
                 }
               }
@@ -2585,7 +3080,8 @@
           }
           var trBtnHtml = "";
           if (trStatus === "completed" && tr.jobDirName) {
-            trBtnHtml = '<a class="tr-link" href="article.html?id=' + encodeURIComponent(x.id) + '&dir=' + encodeURIComponent(tr.jobDirName) + '" title="阅读中文图文精译">全文译文 →</a>';
+            var trHref = "article.html?id=" + encodeURIComponent(x.id) + "&dir=" + encodeURIComponent(tr.jobDirName) + (isSaved && normU ? ("&bookmark=" + encodeURIComponent(normU)) : "");
+            trBtnHtml = '<a class="tr-link" href="' + trHref + '" title="阅读中文图文精译">全文译文 →</a>';
           } else if (trStatus === "queued" || trStatus === "running") {
             var trRec = trJobId && taskStore[trJobId];
             var trPct = trRec ? deriveTaskSteps(trRec.job, trRec.logs).percent : 8;
@@ -2617,9 +3113,17 @@
               '</ul>' +
             '</div>'
           ) : "";
-          var chTags = x.channels.map(function (c) {
+          var chList = Array.isArray(x.channels) ? x.channels : [];
+          var chTags = chList.map(function (c) {
             return '<button type="button" class="tag-link" data-tag-ch="' + esc(c) + '">#' + esc(c) + '</button>';
           }).join("");
+
+          var scoreBadgeHtml = (x.scoringMode === "manual" || x.score == null)
+            ? '<span class="score-pill manual"><span class="sp-lbl">手动</span><span class="sp-div"></span><span class="sp-num">收编</span></span>'
+            : '<span class="' + scoreCls + '"><span class="sp-lbl">' + (x.scoringMode === "blind-5axis" ? "五轴盲评" : (x.scoringMode === "rule" ? "规则分" : "AI 评分")) + '</span><span class="sp-div"></span><span class="sp-num">' + x.score + '</span></span>';
+
+          var savedTagRowHtml = curView === "saved" ? buildLearningTagsHtml(x, true) : "";
+          var detailTagRowHtml = (curView !== "saved" && isSaved) ? buildLearningTagsHtml(x, false) : "";
 
           return '<li class="slot">' +
             '<div class="slot-time">#' + String(x.rank).padStart(2, "0") + '</div>' +
@@ -2629,8 +3133,8 @@
                 '<span class="fc-source">' + esc(x.author) + ' · ' + esc(x.bio) + tierHtml + '</span>' +
                 '<span class="fc-right">' +
                   trBtnHtml +
-                  '<span class="' + scoreCls + '"><span class="sp-lbl">' + (x.scoringMode === "blind-5axis" ? "五轴盲评" : (x.scoringMode === "rule" ? "规则分" : "AI 评分")) + '</span><span class="sp-div"></span><span class="sp-num">' + x.score + '</span></span>' +
-                  '<button type="button" class="bm-btn' + (isSaved ? " saved" : "") + '" data-bm="' + esc(x.id) + '" aria-label="收藏" aria-pressed="' + (isSaved ? "true" : "false") + '">' +
+                  scoreBadgeHtml +
+                  '<button type="button" class="bm-btn' + (isSaved ? " saved" : "") + '" data-bm-url="' + esc(normU) + '" aria-label="' + (isSaved ? "编辑收藏与学习标签" : "收藏") + '" title="' + (isSaved ? "编辑学习标签 / 取消收藏" : "点击收藏") + '" aria-pressed="' + (isSaved ? "true" : "false") + '">' +
                     '<svg width="15" height="15" viewBox="0 0 24 24" fill="' + (isSaved ? "currentColor" : "none") + '" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4-6 4z"/></svg>' +
                   '</button>' +
                 '</span>' +
@@ -2639,14 +3143,18 @@
                 '<h3 class="fc-title">' + esc(x.title) + '</h3>' +
                 '<p class="fc-preview">' + esc(x.brief) + '</p>' +
               '</div>' +
+              savedTagRowHtml +
               '<div class="fc-detail">' +
-                '<div class="fc-source-bar"><span style="color:var(--ink-muted);flex-shrink:0;">原文</span><a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc(x.url) + ' ↗</a></div>' +
+                detailTagRowHtml +
+                '<div class="fc-source-bar"><span style="color:var(--ink-muted);flex-shrink:0;">原文</span><a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc(x.url) + ' ↗</a>' +
+                  (x.aihotUrl ? '<span style="color:var(--ink-muted);flex-shrink:0;">·</span><a href="' + esc(x.aihotUrl) + '" target="_blank" rel="noopener noreferrer" style="flex-shrink:0;color:var(--ink-muted);" title="AIHOT 热点库来源索引">AIHOT ↗</a>' : '') +
+                '</div>' +
                 '<div class="fc-full">' + renderMd(x.summary) + '</div>' +
                 relatedHtml +
               '</div>' +
               '<div class="fc-tags">' +
-                '<button type="button" class="tag-link" data-tag-sec="' + esc(x._secTitle) + '">' + esc(x._secTitle) + '</button>' +
-                '<span style="color:var(--ink-muted);">#' + esc(x.tag) + '</span>' +
+                (x._secTitle ? '<button type="button" class="tag-link" data-tag-sec="' + esc(x._secTitle) + '">' + esc(x._secTitle) + '</button>' : '') +
+                (x.tag ? '<span style="color:var(--ink-muted);">#' + esc(x.tag) + '</span>' : '') +
                 chTags +
                 '<span class="fc-metric-inline">' + esc(x.metric) + '</span>' +
               '</div>' +
@@ -2661,167 +3169,234 @@
           '</div>';
         }
 
-        var processedGroups = [];
         var scopeBaseTotal = 0;
-        var scopeTrCount = 0;
-        var scopeShownTotal = 0;
-        var scopeTopicSet = {};
 
-        dayGroups.forEach(function (dg) {
-          var topicEntries = [];
-          var dayBaseTotal = 0;
-          var dayTrCount = 0;
-          var dayShownTotal = 0;
-
-          dg.issues.forEach(function (issue) {
-            var rawItems = [];
-            issue.sections.forEach(function (sec) {
-              sec.items.forEach(function (x) {
-                rawItems.push(Object.assign({}, x, { _secTitle: sec.shortTitle, _ink: sec.ink }));
+        if (curView === "saved") {
+          // Flat personal learning library ordered by savedAt desc (independent of archive deletion!)
+          var liveIssueByUrl = {};
+          issues.forEach(function (iss) {
+            (iss.sections || []).forEach(function (sec) {
+              (sec.items || []).forEach(function (it) {
+                var nu = BM ? BM.normalizeUrl(it.url) : (it.url || "");
+                if (nu && !liveIssueByUrl[nu]) liveIssueByUrl[nu] = it;
               });
             });
-            var baseItems = rawItems.filter(function (x) {
-              if (curView === "saved" && !savedIds[x.id]) return false;
-              if (curSource !== "ALL" && x.channels.indexOf(curSource) === -1) return false;
-              if (curPill !== "ALL" && x._secTitle !== curPill && x.channels.indexOf(curPill) === -1) return false;
-              if (q && (x.title + " " + x.brief + " " + x.author + " " + x.tag + " " + x.channels.join(" ")).toLowerCase().indexOf(q) === -1) return false;
-              return true;
-            });
-            if (!baseItems.length) return;
-
-            var tTr = 0;
-            baseItems.forEach(function (x) { if (isItemTranslated(x)) tTr++; });
-            dayBaseTotal += baseItems.length;
-            dayTrCount += tTr;
-
-            var shownItems = baseItems.filter(function (x) {
-              if (curTrFilter === "translated") return isItemTranslated(x);
-              if (curTrFilter === "untranslated") return !isItemTranslated(x);
-              return true;
-            });
-            if (shownItems.some(function (x) { return typeof x.globalRank === "number"; })) {
-              shownItems.sort(function (a, b) { return (a.globalRank || 999) - (b.globalRank || 999); });
+          });
+          var bmList = BM ? BM.getState().list : [];
+          var savedBase = [];
+          bmList.forEach(function (rec) {
+            var baseCard = rec.card || rec.snapshot || {};
+            var nu = BM ? BM.normalizeUrl(rec.url || baseCard.url) : (rec.url || baseCard.url || "");
+            var liveIt = nu ? liveIssueByUrl[nu] : null;
+            if (liveIt && liveIt.translation) {
+              baseCard = Object.assign({}, baseCard, { translation: liveIt.translation });
             }
-            dayShownTotal += shownItems.length;
-            scopeTopicSet[issue.topicId] = true;
-            topicEntries.push({ issue: issue, baseCount: baseItems.length, items: shownItems });
+            var ltags = Array.isArray(rec.learningTags) ? rec.learningTags : [];
+            var chs = Array.isArray(baseCard.channels) ? baseCard.channels : [];
+            if (curLearningTag === "__uncat__" && ltags.length > 0) return;
+            if (curLearningTag !== "ALL" && curLearningTag !== "__uncat__") {
+              var wantLow = curLearningTag.toLowerCase();
+              if (!ltags.some(function (t) { return String(t).toLowerCase() === wantLow; })) return;
+            }
+            if (curSource !== "ALL" && chs.indexOf(curSource) === -1) return;
+            if (q && (String(baseCard.title || "") + " " + String(baseCard.brief || "") + " " + String(baseCard.author || "") + " " + String(baseCard.tag || "") + " " + chs.join(" ") + " " + ltags.join(" ")).toLowerCase().indexOf(q) === -1) return;
+            savedBase.push(Object.assign({}, baseCard, {
+              url: rec.url || baseCard.url || "",
+              _secTitle: baseCard.sectionTitle || baseCard._secTitle || "",
+              _ink: baseCard.ink || baseCard._ink || "vermilion",
+              _archiveDeleted: !!rec.archiveDeleted,
+              _savedAt: rec.savedAt || ""
+            }));
           });
 
-          if (!dayBaseTotal) return;
-          scopeBaseTotal += dayBaseTotal;
-          scopeTrCount += dayTrCount;
-          scopeShownTotal += dayShownTotal;
-
-          var parts = dg.date.split("-");
-          var dateZh = parts.length === 3 ? (Number(parts[1]) + "月" + Number(parts[2]) + "日") : dg.date;
-          processedGroups.push({
-            dg: dg,
-            dateZh: dateZh,
-            topicEntries: topicEntries,
-            dayBaseTotal: dayBaseTotal,
-            dayTrCount: dayTrCount,
-            dayUntrCount: dayBaseTotal - dayTrCount,
-            dayShownTotal: dayShownTotal
+          scopeBaseTotal = savedBase.length;
+          var savedTrCnt = 0;
+          savedBase.forEach(function (x) { if (isItemTranslated(x)) savedTrCnt++; });
+          var savedShown = savedBase.filter(function (x) {
+            if (curTrFilter === "translated") return isItemTranslated(x);
+            if (curTrFilter === "untranslated") return !isItemTranslated(x);
+            return true;
+          }).map(function (x, i) {
+            return Object.assign({}, x, { rank: i + 1 });
           });
-        });
 
-        var isMultiDateScope = (curTopic === "ALL" && curDay === "ALL");
-        var scopeUntrCount = scopeBaseTotal - scopeTrCount;
-        var scopeTopicCount = Object.keys(scopeTopicSet).length;
-
-        if (scopeBaseTotal > 0) {
-          if (isMultiDateScope) {
-            var scopeHeading = curView === "saved" ? "收藏" : "全部";
-            var scopeRightMeta = curView === "saved"
-              ? (processedGroups.length + " 天")
-              : (processedGroups.length + " 天 · " + scopeTopicCount + " 个主题");
-
+          if (scopeBaseTotal > 0) {
+            var tagHeading = curLearningTag === "ALL" ? "全部收藏" : (curLearningTag === "__uncat__" ? "未分类" : curLearningTag);
+            var tagCountInfo = (BM ? BM.getState().tags.length : 0) + " 个学习标签";
             html += '<div class="day-bar view-summary-bar">' +
-              '<h2>' + scopeHeading + '</h2>' +
-              '<span class="day-bar-meta">' + scopeShownTotal + ' 条</span>' +
-              buildTrSegHtml(scopeTrCount, scopeUntrCount) +
-              '<span class="day-bar-topic">' + scopeRightMeta + '</span>' +
+              '<h2>' + esc(tagHeading) + '</h2>' +
+              '<span class="day-bar-meta">' + savedShown.length + ' 条</span>' +
+              buildTrSegHtml(savedTrCnt, scopeBaseTotal - savedTrCnt) +
+              '<span class="day-bar-topic">' + tagCountInfo + '</span>' +
             '</div>';
-
-            if (!scopeShownTotal) {
+            if (!savedShown.length) {
               html += '<div class="day-empty-inline">当前筛选下暂无' + (curTrFilter === "translated" ? "已翻译" : "未翻译") + '文章</div>';
             } else {
-              var visibleGroupIdx = 0;
-              processedGroups.forEach(function (pg) {
-                if (!pg.dayShownTotal) return;
-                var visibleTopics = pg.topicEntries.filter(function (te) { return te.items.length > 0; });
-                var subRightHtml = pg.topicEntries.length > 1
-                  ? '<button type="button" class="date-subbar-link" data-focus-day="' + esc(pg.dg.date) + '">' + visibleTopics.length + ' 个主题 · 只看当天 →</button>'
-                  : '<button type="button" class="date-subbar-link" data-focus-topic="' + esc(visibleTopics[0].issue.topicId) + '" data-focus-day="' + esc(pg.dg.date) + '" title="只看主题：' + esc(visibleTopics[0].issue.topicName) + '">' + esc(visibleTopics[0].issue.topicName) + ' →</button>';
-
-                html += '<section class="day-section' + (visibleGroupIdx === 0 ? ' is-first-sub' : '') + '" aria-label="' + esc(pg.dg.date) + '">' +
-                  '<div class="date-subbar">' +
-                    '<button type="button" class="date-subbar-title" data-focus-day="' + esc(pg.dg.date) + '" title="只看 ' + esc(pg.dateZh) + '">' + pg.dateZh + '</button>' +
-                    '<span class="date-subbar-meta">' + (pg.dg.weekday ? esc(pg.dg.weekday) + ' · ' : '') + pg.dayShownTotal + ' 条</span>' +
-                    subRightHtml +
-                  '</div>';
-
-                var showTopicBand = pg.topicEntries.length > 1;
-                visibleTopics.forEach(function (te) {
-                  if (showTopicBand) {
-                    html += '<div class="topic-band">' +
-                      '<span class="topic-band-dot" aria-hidden="true"></span>' +
-                      '<span class="topic-band-title" data-focus-topic="' + esc(te.issue.topicId) + '" data-focus-day="' + esc(pg.dg.date) + '" title="' + esc(te.issue.topicName) + '">' + esc(te.issue.topicName) + '</span>' +
-                      '<span class="topic-band-cnt">' + te.items.length + ' 条</span>' +
-                      '<button type="button" class="topic-band-link" data-focus-topic="' + esc(te.issue.topicId) + '" data-focus-day="' + esc(pg.dg.date) + '">只看此主题 →</button>' +
-                    '</div>';
-                  }
-                  html += '<ol class="feed-ol">' + te.items.map(buildCardSlotHtml).join("") + '</ol>';
-                });
-                html += '</section>';
-                visibleGroupIdx++;
-              });
+              html += '<ol class="feed-ol" style="margin-top:8px;">' + savedShown.map(buildCardSlotHtml).join("") + '</ol>';
             }
-          } else {
-            processedGroups.forEach(function (pg) {
-              var isTopicSelected = curTopic !== "ALL" && pg.topicEntries.length > 0;
-              var barHeading = isTopicSelected ? esc(pg.topicEntries[0].issue.topicName) : pg.dateZh;
-              var barMeta = isTopicSelected
-                ? (pg.dateZh + (pg.dg.weekday ? " " + esc(pg.dg.weekday) : "") + " · " + pg.dayShownTotal + " 条")
-                : ((pg.dg.weekday ? esc(pg.dg.weekday) + " · " : "") + pg.dayShownTotal + " 条");
-              var barTopicHtml = isTopicSelected
-                ? ""
-                : (pg.topicEntries.length > 1
-                  ? '<span class="day-bar-topic">' + pg.topicEntries.length + ' 个主题</span>'
-                  : '<span class="day-bar-topic" data-focus-topic="' + esc(pg.topicEntries[0].issue.topicId) + '" data-focus-day="' + esc(pg.dg.date) + '" title="只看主题：' + esc(pg.topicEntries[0].issue.topicName) + '">' + esc(pg.topicEntries[0].issue.topicName) + '</span>');
+          }
+          document.getElementById("timelineRoot").innerHTML = scopeBaseTotal
+            ? html
+            : ('<div class="empty-state">' + (bmList.length ? "当前筛选或标签下暂无收藏文章" : "还没有收藏文章，点击任意卡片右上角书签即可收入学习库") + '</div>');
+        } else {
+          var processedGroups = [];
+          var scopeTrCount = 0;
+          var scopeShownTotal = 0;
+          var scopeTopicSet = {};
 
-              html += '<section class="day-section" aria-label="' + esc(isTopicSelected ? pg.topicEntries[0].issue.topicName : pg.dg.date) + '">' +
-                '<div class="day-bar">' +
-                  '<h2>' + barHeading + '</h2>' +
-                  '<span class="day-bar-meta">' + barMeta + '</span>' +
-                  buildTrSegHtml(pg.dayTrCount, pg.dayUntrCount) +
-                  barTopicHtml +
-                '</div>';
+          dayGroups.forEach(function (dg) {
+            var topicEntries = [];
+            var dayBaseTotal = 0;
+            var dayTrCount = 0;
+            var dayShownTotal = 0;
 
-              if (!pg.dayShownTotal) {
+            dg.issues.forEach(function (issue) {
+              var rawItems = [];
+              issue.sections.forEach(function (sec) {
+                sec.items.forEach(function (x) {
+                  rawItems.push(Object.assign({}, x, { _secTitle: sec.shortTitle, _ink: sec.ink }));
+                });
+              });
+              var baseItems = rawItems.filter(function (x) {
+                if (curSource !== "ALL" && x.channels.indexOf(curSource) === -1) return false;
+                if (curPill !== "ALL" && x._secTitle !== curPill && x.channels.indexOf(curPill) === -1) return false;
+                if (q && (x.title + " " + x.brief + " " + x.author + " " + x.tag + " " + x.channels.join(" ")).toLowerCase().indexOf(q) === -1) return false;
+                return true;
+              });
+              if (!baseItems.length) return;
+
+              var tTr = 0;
+              baseItems.forEach(function (x) { if (isItemTranslated(x)) tTr++; });
+              dayBaseTotal += baseItems.length;
+              dayTrCount += tTr;
+
+              var shownItems = baseItems.filter(function (x) {
+                if (curTrFilter === "translated") return isItemTranslated(x);
+                if (curTrFilter === "untranslated") return !isItemTranslated(x);
+                return true;
+              });
+              if (shownItems.some(function (x) { return typeof x.globalRank === "number"; })) {
+                shownItems.sort(function (a, b) { return (a.globalRank || 999) - (b.globalRank || 999); });
+              }
+              dayShownTotal += shownItems.length;
+              scopeTopicSet[issue.topicId] = true;
+              topicEntries.push({ issue: issue, baseCount: baseItems.length, items: shownItems });
+            });
+
+            if (!dayBaseTotal) return;
+            scopeBaseTotal += dayBaseTotal;
+            scopeTrCount += dayTrCount;
+            scopeShownTotal += dayShownTotal;
+
+            var parts = dg.date.split("-");
+            var dateZh = parts.length === 3 ? (Number(parts[1]) + "月" + Number(parts[2]) + "日") : dg.date;
+            processedGroups.push({
+              dg: dg,
+              dateZh: dateZh,
+              topicEntries: topicEntries,
+              dayBaseTotal: dayBaseTotal,
+              dayTrCount: dayTrCount,
+              dayUntrCount: dayBaseTotal - dayTrCount,
+              dayShownTotal: dayShownTotal
+            });
+          });
+
+          var isMultiDateScope = (curTopic === "ALL" && curDay === "ALL");
+          var scopeUntrCount = scopeBaseTotal - scopeTrCount;
+          var scopeTopicCount = Object.keys(scopeTopicSet).length;
+
+          if (scopeBaseTotal > 0) {
+            if (isMultiDateScope) {
+              var scopeHeading = "全部";
+              var scopeRightMeta = processedGroups.length + " 天 · " + scopeTopicCount + " 个主题";
+
+              html += '<div class="day-bar view-summary-bar">' +
+                '<h2>' + scopeHeading + '</h2>' +
+                '<span class="day-bar-meta">' + scopeShownTotal + ' 条</span>' +
+                buildTrSegHtml(scopeTrCount, scopeUntrCount) +
+                '<span class="day-bar-topic">' + scopeRightMeta + '</span>' +
+              '</div>';
+
+              if (!scopeShownTotal) {
                 html += '<div class="day-empty-inline">当前筛选下暂无' + (curTrFilter === "translated" ? "已翻译" : "未翻译") + '文章</div>';
               } else {
-                var showTopicBand = pg.topicEntries.length > 1;
-                pg.topicEntries.forEach(function (te) {
-                  if (!te.items.length) return;
-                  if (showTopicBand) {
-                    html += '<div class="topic-band">' +
-                      '<span class="topic-band-dot" aria-hidden="true"></span>' +
-                      '<span class="topic-band-title" data-focus-topic="' + esc(te.issue.topicId) + '" data-focus-day="' + esc(pg.dg.date) + '" title="' + esc(te.issue.topicName) + '">' + esc(te.issue.topicName) + '</span>' +
-                      '<span class="topic-band-cnt">' + te.items.length + ' 条</span>' +
-                      '<button type="button" class="topic-band-link" data-focus-topic="' + esc(te.issue.topicId) + '" data-focus-day="' + esc(pg.dg.date) + '">只看此主题 →</button>' +
+                var visibleGroupIdx = 0;
+                processedGroups.forEach(function (pg) {
+                  if (!pg.dayShownTotal) return;
+                  var visibleTopics = pg.topicEntries.filter(function (te) { return te.items.length > 0; });
+                  var subRightHtml = pg.topicEntries.length > 1
+                    ? '<button type="button" class="date-subbar-link" data-focus-day="' + esc(pg.dg.date) + '">' + visibleTopics.length + ' 个主题 · 只看当天 →</button>'
+                    : '<button type="button" class="date-subbar-link" data-focus-topic="' + esc(visibleTopics[0].issue.topicId) + '" data-focus-day="' + esc(pg.dg.date) + '" title="只看主题：' + esc(visibleTopics[0].issue.topicName) + '">' + esc(visibleTopics[0].issue.topicName) + ' →</button>';
+
+                  html += '<section class="day-section' + (visibleGroupIdx === 0 ? ' is-first-sub' : '') + '" aria-label="' + esc(pg.dg.date) + '">' +
+                    '<div class="date-subbar">' +
+                      '<button type="button" class="date-subbar-title" data-focus-day="' + esc(pg.dg.date) + '" title="只看 ' + esc(pg.dateZh) + '">' + pg.dateZh + '</button>' +
+                      '<span class="date-subbar-meta">' + (pg.dg.weekday ? esc(pg.dg.weekday) + ' · ' : '') + pg.dayShownTotal + ' 条</span>' +
+                      subRightHtml +
                     '</div>';
-                  }
-                  html += '<ol class="feed-ol">' + te.items.map(buildCardSlotHtml).join("") + '</ol>';
+
+                  var showTopicBand = pg.topicEntries.length > 1;
+                  visibleTopics.forEach(function (te) {
+                    if (showTopicBand) {
+                      html += '<div class="topic-band">' +
+                        '<span class="topic-band-dot" aria-hidden="true"></span>' +
+                        '<span class="topic-band-title" data-focus-topic="' + esc(te.issue.topicId) + '" data-focus-day="' + esc(pg.dg.date) + '" title="' + esc(te.issue.topicName) + '">' + esc(te.issue.topicName) + '</span>' +
+                        '<span class="topic-band-cnt">' + te.items.length + ' 条</span>' +
+                        '<button type="button" class="topic-band-link" data-focus-topic="' + esc(te.issue.topicId) + '" data-focus-day="' + esc(pg.dg.date) + '">只看此主题 →</button>' +
+                      '</div>';
+                    }
+                    html += '<ol class="feed-ol">' + te.items.map(buildCardSlotHtml).join("") + '</ol>';
+                  });
+                  html += '</section>';
+                  visibleGroupIdx++;
                 });
               }
+            } else {
+              processedGroups.forEach(function (pg) {
+                var isTopicSelected = curTopic !== "ALL" && pg.topicEntries.length > 0;
+                var barHeading = isTopicSelected ? esc(pg.topicEntries[0].issue.topicName) : pg.dateZh;
+                var barMeta = isTopicSelected
+                  ? (pg.dateZh + (pg.dg.weekday ? " " + esc(pg.dg.weekday) : "") + " · " + pg.dayShownTotal + " 条")
+                  : ((pg.dg.weekday ? esc(pg.dg.weekday) + " · " : "") + pg.dayShownTotal + " 条");
+                var barTopicHtml = isTopicSelected
+                  ? ""
+                  : (pg.topicEntries.length > 1
+                    ? '<span class="day-bar-topic">' + pg.topicEntries.length + ' 个主题</span>'
+                    : '<span class="day-bar-topic" data-focus-topic="' + esc(pg.topicEntries[0].issue.topicId) + '" data-focus-day="' + esc(pg.dg.date) + '" title="只看主题：' + esc(pg.topicEntries[0].issue.topicName) + '">' + esc(pg.topicEntries[0].issue.topicName) + '</span>');
 
-              html += '</section>';
-            });
+                html += '<section class="day-section" aria-label="' + esc(isTopicSelected ? pg.topicEntries[0].issue.topicName : pg.dg.date) + '">' +
+                  '<div class="day-bar">' +
+                    '<h2>' + barHeading + '</h2>' +
+                    '<span class="day-bar-meta">' + barMeta + '</span>' +
+                    buildTrSegHtml(pg.dayTrCount, pg.dayUntrCount) +
+                    barTopicHtml +
+                  '</div>';
+
+                if (!pg.dayShownTotal) {
+                  html += '<div class="day-empty-inline">当前筛选下暂无' + (curTrFilter === "translated" ? "已翻译" : "未翻译") + '文章</div>';
+                } else {
+                  var showTopicBand = pg.topicEntries.length > 1;
+                  pg.topicEntries.forEach(function (te) {
+                    if (!te.items.length) return;
+                    if (showTopicBand) {
+                      html += '<div class="topic-band">' +
+                        '<span class="topic-band-dot" aria-hidden="true"></span>' +
+                        '<span class="topic-band-title" data-focus-topic="' + esc(te.issue.topicId) + '" data-focus-day="' + esc(pg.dg.date) + '" title="' + esc(te.issue.topicName) + '">' + esc(te.issue.topicName) + '</span>' +
+                        '<span class="topic-band-cnt">' + te.items.length + ' 条</span>' +
+                        '<button type="button" class="topic-band-link" data-focus-topic="' + esc(te.issue.topicId) + '" data-focus-day="' + esc(pg.dg.date) + '">只看此主题 →</button>' +
+                      '</div>';
+                    }
+                    html += '<ol class="feed-ol">' + te.items.map(buildCardSlotHtml).join("") + '</ol>';
+                  });
+                }
+
+                html += '</section>';
+              });
+            }
           }
-        }
 
-        document.getElementById("timelineRoot").innerHTML = scopeBaseTotal ? html : '<div class="empty-state">暂无匹配条目</div>';
+          document.getElementById("timelineRoot").innerHTML = scopeBaseTotal ? html : '<div class="empty-state">暂无匹配条目</div>';
+        }
 
         // Wire date-subbar day focus links
         document.querySelectorAll("[data-focus-day]:not([data-focus-topic])").forEach(function (el) {
@@ -2861,6 +3436,7 @@
                 curTopic: curTopic,
                 curSource: curSource,
                 curPill: curPill,
+                curLearningTag: curLearningTag,
                 curTrFilter: curTrFilter,
                 query: query,
                 scrollY: window.scrollY || 0,
@@ -3059,15 +3635,35 @@
           });
         });
 
-        // Wire bookmarks
-        document.querySelectorAll("[data-bm]").forEach(function (btn) {
+        // Wire bookmarks (1st click: instant bookmark + 4s toast; 2nd click: open Tag Editor)
+        document.querySelectorAll("[data-bm-url]").forEach(function (btn) {
           btn.addEventListener("click", function (e) {
             e.stopPropagation();
-            var id = btn.getAttribute("data-bm");
-            if (savedIds[id]) delete savedIds[id]; else savedIds[id] = true;
-            saveBookmarks();
-            renderSidebar();
-            renderTimeline();
+            var normU = btn.getAttribute("data-bm-url");
+            var art = cardLookupByUrl[normU];
+            if (art && BM) BM.handleBookmarkClick(art, btn);
+          });
+        });
+
+        // Wire personal learning tag pills (click tag -> filter in saved view; click +N/+添加 -> open Tag Editor)
+        document.querySelectorAll("[data-ltag-jump]").forEach(function (btn) {
+          btn.addEventListener("click", function (e) {
+            e.stopPropagation();
+            curView = "saved";
+            curDay = "ALL";
+            curTopic = "ALL";
+            curPill = "ALL";
+            curLearningTag = btn.getAttribute("data-ltag-jump") || "ALL";
+            render();
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          });
+        });
+        document.querySelectorAll("[data-ltag-edit]").forEach(function (btn) {
+          btn.addEventListener("click", function (e) {
+            e.stopPropagation();
+            var normU = btn.getAttribute("data-ltag-edit");
+            var art = cardLookupByUrl[normU];
+            if (art && BM) BM.openEditor(art, btn);
           });
         });
 
@@ -3075,6 +3671,13 @@
         document.querySelectorAll("[data-tag-ch]").forEach(function (btn) {
           btn.addEventListener("click", function (e) {
             e.stopPropagation();
+            if (curView === "saved") {
+              curSource = btn.getAttribute("data-tag-ch") || "ALL";
+              renderSidebar();
+              renderPills();
+              renderTimeline();
+              return;
+            }
             curPill = btn.getAttribute("data-tag-ch");
             renderPills();
             renderTimeline();
@@ -3083,6 +3686,7 @@
         document.querySelectorAll("[data-tag-sec]").forEach(function (btn) {
           btn.addEventListener("click", function (e) {
             e.stopPropagation();
+            if (curView === "saved") return;
             curPill = btn.getAttribute("data-tag-sec");
             renderPills();
             renderTimeline();
@@ -3124,6 +3728,7 @@
         document.documentElement.classList.remove("rail-slim-init");
       }
       document.getElementById("desktopToggleBtn").addEventListener("click", function () {
+        closeAddPop();
         closeSettingsPop();
         shell.classList.add("rail-animating");
         var isSlim = shell.classList.toggle("rail-slim");
@@ -3131,6 +3736,33 @@
         if (railAnimTimer) clearTimeout(railAnimTimer);
         railAnimTimer = setTimeout(function () { shell.classList.remove("rail-animating"); }, 260);
       });
+
+      // Sidebar "+" quick-add popover toggle
+      (function initAddPop() {
+        var btn = document.getElementById("railAddBtn");
+        var pop = document.getElementById("addPop");
+        if (!btn || !pop) return;
+        btn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          var willOpen = !pop.classList.contains("open");
+          closeSettingsPop();
+          if (willOpen) {
+            pop.classList.add("open");
+            btn.classList.add("is-open");
+            btn.setAttribute("aria-expanded", "true");
+            positionAddPop();
+          } else {
+            closeAddPop();
+          }
+        });
+        document.addEventListener("click", function (e) {
+          if (!pop.classList.contains("open")) return;
+          if (!pop.contains(e.target) && !btn.contains(e.target)) closeAddPop();
+        });
+        window.addEventListener("resize", function () {
+          if (pop.classList.contains("open")) positionAddPop();
+        });
+      })();
 
       // Sidebar settings popover toggle
       (function initSettingsPop() {
@@ -3140,6 +3772,7 @@
         btn.addEventListener("click", function (e) {
           e.stopPropagation();
           var willOpen = !pop.classList.contains("open");
+          closeAddPop();
           if (willOpen) {
             pop.classList.add("open");
             btn.classList.add("is-open");
@@ -3209,14 +3842,16 @@
       var searchInput = document.getElementById("siteSearch");
       searchInput.addEventListener("input", function (e) { query = e.target.value; renderPills(); renderTimeline(); });
       window.addEventListener("keydown", function (e) {
-        if (e.key === "/" && document.activeElement !== searchInput && document.activeElement.tagName !== "INPUT") {
+        if (e.key === "/" && document.activeElement !== searchInput && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
           e.preventDefault();
           searchInput.focus();
         }
         if (e.key === "Escape") {
+          closeAddPop();
           closeSettingsPop();
           closeMobileRail();
           document.getElementById("modalMask").classList.remove("open");
+          document.getElementById("ingestModalMask").classList.remove("open");
           document.getElementById("trModalMask").classList.remove("open");
           closeTaskModal();
         }
@@ -3254,8 +3889,6 @@
           b.style.opacity = avail ? "1" : "0.4";
           b.classList.toggle("on", eng === translateEngine);
         });
-        var txt = document.getElementById("srvText");
-        if (txt && backendOnline) txt.textContent = "后端在线 · " + defaultEngine;
         updateSettingsMeta();
       }
 
@@ -3289,8 +3922,6 @@
       syncEngineUI();
 
       async function checkHealth() {
-        var dot = document.getElementById("srvDot");
-        var txt = document.getElementById("srvText");
         try {
           var res = await fetch(API_BASE + "/api/health", { cache: "no-store" });
           if (!res.ok) throw new Error("HTTP " + res.status);
@@ -3305,12 +3936,9 @@
             collectEngine = data.defaultEngine;
             translateEngine = data.defaultEngine;
           }
-          dot.classList.add("ok");
           syncEngineUI();
         } catch (e) {
           backendOnline = false;
-          dot.classList.remove("ok");
-          txt.textContent = "静态离线模式";
           syncEngineUI();
         }
       }
@@ -3376,7 +4004,7 @@
           if (s.indexOf("[检索规划]") === 0 || s.indexOf("[初始化]") === 0) {
             seenInit = true;
             initDetail = s.replace(/^\[(检索规划|初始化)\]\s*/, "").trim();
-          } else if (/^\[(X|Tavily X|Tavily Web|RSS|Hacker News|GitHub|Web \/ News|Reddit)\]/.test(s)) {
+          } else if (/^\[(AIHOT|X|Tavily X|Tavily Web|RSS|Hacker News|GitHub|Web \/ News|Reddit)\]/.test(s)) {
             seenInit = true;
             seenFetch = true;
             var m = s.match(/^\[([^\]]+)\]\s*(.+)$/);
@@ -3585,8 +4213,108 @@
         return { steps: steps, percent: pct, activeLabel: activeLabel };
       }
 
+      function deriveIngestSteps(job, logs) {
+        var params = job.params || {};
+        var useAi = params.useAiSummary !== false;
+        var eng = params.aiEngine || "agy";
+        var alsoExtra = !!(params.alsoBookmark || (Array.isArray(params.learningTags) && params.learningTags.length) || params.autoTranslate);
+        var st = job.status || "queued";
+
+        var steps = [
+          { name: "抓取原网页标题、作者与正文", status: "pending", detail: "准备抓取目标链接…" },
+          { name: "来源分层与栏目自动归类", status: "pending", detail: "判定 T1/T1.5/T2 信源与归属栏目" },
+          { name: "AI 生成中文标题与编辑卡片", status: useAi ? "pending" : "skipped", detail: useAi ? ("引擎：" + eng) : "极速模式（直接使用原文元信息）" },
+          { name: "写入归档专题与去重校验", status: "pending", detail: "写入目标专题列表" },
+          { name: "收藏标签与全文翻译联动", status: alsoExtra ? "pending" : "skipped", detail: alsoExtra ? "同步收藏学习标签 / 加入全文译文队列" : "未勾选额外联动" }
+        ];
+
+        var highest = -1;
+        var details = {};
+        var isDedup = false;
+
+        logs.forEach(function (raw) {
+          var s = cleanLogLine(raw);
+          if (!s) return;
+          if (s.indexOf("[去重命中]") === 0) {
+            isDedup = true;
+            highest = Math.max(highest, 3);
+            details[0] = "该链接已在专题中，跳过重复抓取";
+            details[3] = s.replace("[去重命中]", "").trim();
+          } else if (s.indexOf("[收编启动]") === 0 || s.indexOf("[抓取原文]") === 0) {
+            highest = Math.max(highest, 0);
+            details[0] = s.replace(/^\[(收编启动|抓取原文)\]\s*/, "").trim();
+          } else if (s.indexOf("[抓取完成]") === 0 || s.indexOf("[抓取提示]") === 0) {
+            highest = Math.max(highest, 1);
+            details[0] = s.replace(/^\[(抓取完成|抓取提示)\]\s*/, "").trim();
+          } else if (s.indexOf("[分层归类]") === 0) {
+            highest = Math.max(highest, useAi ? 2 : 3);
+            details[1] = s.replace("[分层归类]", "").trim();
+          } else if (s.indexOf("[AI 精编]") === 0) {
+            if (useAi) highest = Math.max(highest, 2);
+            details[2] = s.replace("[AI 精编]", "").trim();
+          } else if (s.indexOf("[AI 精编完成]") === 0) {
+            highest = Math.max(highest, 3);
+            details[2] = s.replace("[AI 精编完成]", "").trim();
+          } else if (s.indexOf("[写入专题]") === 0) {
+            highest = Math.max(highest, 3);
+            details[3] = s.replace("[写入专题]", "").trim();
+          } else if (s.indexOf("[收藏标签]") === 0 || s.indexOf("[翻译队列]") === 0) {
+            highest = Math.max(highest, 4);
+            details[4] = (details[4] ? (details[4] + " · ") : "") + s.replace(/^\[(收藏标签|翻译队列)\]\s*/, "").trim();
+          } else if (s.indexOf("[完成]") === 0) {
+            highest = Math.max(highest, 4);
+            details[3] = s.replace("[完成]", "").trim();
+          }
+        });
+
+        var pctMap = [22, 42, 68, 86, 95];
+        var pct = 8;
+
+        if (st === "queued") {
+          steps[0].status = "running";
+          steps[0].detail = "已入队，等待开始抓取…";
+          pct = 8;
+        } else if (st === "completed") {
+          steps.forEach(function (x, i) {
+            if (isDedup && (i === 1 || i === 2)) {
+              x.status = "skipped";
+            } else if (x.status !== "skipped") {
+              x.status = "done";
+            }
+            if (details[i]) x.detail = details[i];
+          });
+          if (job.result && job.result.topicName) {
+            steps[3].detail = (job.result.deduplicated ? "已在《" : "已入库至《") + job.result.topicName + "》";
+          }
+          pct = 100;
+        } else {
+          var activeIdx = highest >= 0 ? highest : 0;
+          for (var i = 0; i < steps.length; i++) {
+            if (steps[i].status === "skipped") continue;
+            if (details[i]) steps[i].detail = details[i];
+            if (i < activeIdx) steps[i].status = "done";
+            else if (i === activeIdx) {
+              steps[i].status = (st === "failed" || st === "cancelled") ? "failed" : "running";
+            }
+          }
+          pct = pctMap[activeIdx] || 20;
+        }
+
+        var activeStep = steps.find(function (x) { return x.status === "running" || x.status === "failed"; });
+        var activeLabel = st === "completed"
+          ? (job.progress || "手动收编完成")
+          : st === "cancelled"
+            ? "已取消收编"
+            : st === "failed"
+              ? ("收编失败 · " + (activeStep ? activeStep.name : ""))
+              : (activeStep ? (activeStep.name + (activeStep.detail ? " · " + activeStep.detail : "")) : (job.progress || "正在收编…"));
+        return { steps: steps, percent: pct, activeLabel: activeLabel };
+      }
+
       function deriveTaskSteps(job, logs) {
-        return job.kind === "collect" ? deriveCollectSteps(job, logs) : deriveTranslateSteps(job, logs);
+        if (job.kind === "collect") return deriveCollectSteps(job, logs);
+        if (job.kind === "ingest") return deriveIngestSteps(job, logs);
+        return deriveTranslateSteps(job, logs);
       }
 
       var RING_CIRC = 2 * Math.PI * 11;
@@ -3608,13 +4336,16 @@
         var wrap = document.getElementById("collectRings");
         if (!wrap) return;
         var colIds = taskOrder.filter(function (id) {
-          return taskStore[id] && taskStore[id].job && taskStore[id].job.kind === "collect";
+          return taskStore[id] && taskStore[id].job && (taskStore[id].job.kind === "collect" || taskStore[id].job.kind === "ingest");
         });
         wrap.innerHTML = colIds.map(function (id) {
           var rec = taskStore[id];
           var d = deriveTaskSteps(rec.job, rec.logs);
-          var title = ((rec.job.params && rec.job.params.topic) || "主题采集") + " · " + d.percent + "%";
-          return buildRingHtml(id, "collect", rec.job.status || "queued", d.percent, title);
+          var isIng = rec.job.kind === "ingest";
+          var title = isIng
+            ? ("手动收编：" + ((rec.job.params && (rec.job.params.title || rec.job.params.url)) || "链接") + " · " + d.percent + "%")
+            : (((rec.job.params && rec.job.params.topic) || "主题采集") + " · " + d.percent + "%");
+          return buildRingHtml(id, rec.job.kind, rec.job.status || "queued", d.percent, title);
         }).join("");
         wrap.querySelectorAll("[data-watch-job]").forEach(function (btn) {
           btn.addEventListener("click", function (e) {
@@ -3623,7 +4354,7 @@
           });
         });
 
-        // Update mobile live collect progress banner
+        // Update mobile live collect/ingest progress banner
         var mBanner = document.getElementById("mobileCollectBanner");
         if (mBanner) {
           var activeId = colIds.find(function (id) {
@@ -3633,13 +4364,16 @@
           if (activeId) {
             var rec = taskStore[activeId];
             var d = deriveTaskSteps(rec.job, rec.logs);
-            var topicName = (rec.job.params && rec.job.params.topic) || "主题采集";
+            var isIng = rec.job.kind === "ingest";
+            var topicName = isIng
+              ? ("手动收编：" + ((rec.job.params && (rec.job.params.title || rec.job.params.url)) || "链接"))
+              : ((rec.job.params && rec.job.params.topic) || "主题采集");
             mBanner.classList.add("has-active");
             mBanner.setAttribute("data-watch-job", activeId);
             mBanner.innerHTML =
               '<div class="mcb-left">' +
-                buildRingHtml(activeId, "collect", rec.job.status || "running", d.percent, topicName) +
-                '<span class="mcb-text"><strong>' + esc(topicName) + '</strong> · ' + esc(d.activeLabel || "采集中…") + '</span>' +
+                buildRingHtml(activeId, rec.job.kind, rec.job.status || "running", d.percent, topicName) +
+                '<span class="mcb-text"><strong>' + esc(topicName) + '</strong> · ' + esc(d.activeLabel || (isIng ? "收编中…" : "采集中…")) + '</span>' +
               '</div>' +
               '<span class="mcb-cta">进度详情 ↗</span>';
             mBanner.onclick = function () { openTaskModal(activeId, mBanner); };
@@ -3702,9 +4436,75 @@
         pop.style.transformOrigin = originX + "px " + originY;
       }
 
+      function closeAllJobStreams(exceptId) {
+        Object.keys(taskStore).forEach(function (k) {
+          if (exceptId && k === exceptId) return;
+          var r = taskStore[k];
+          if (r && r.es) {
+            try { r.es.close(); } catch (e) {}
+            r.es = null;
+          }
+        });
+      }
+
+      function ensureJobStream(id) {
+        var rec = taskStore[id];
+        if (!rec) return;
+        var st = rec.job && rec.job.status;
+        if (st === "completed" || st === "failed" || st === "cancelled") {
+          closeAllJobStreams();
+          return;
+        }
+        // Strictly keep at most 1 SSE stream open at a time so HTTP/1.1's 6-connection browser limit is never exhausted
+        closeAllJobStreams(id);
+        if (rec.es) return;
+
+        var es = new EventSource(API_BASE + "/api/jobs/" + encodeURIComponent(id) + "/events");
+        rec.es = es;
+        var seenLines = {};
+        rec.logs.forEach(function (l) { seenLines[l] = true; });
+
+        es.addEventListener("log", function (ev) {
+          try {
+            var d = JSON.parse(ev.data);
+            if (d && d.line && !seenLines[d.line]) {
+              seenLines[d.line] = true;
+              rec.logs.push(d.line);
+              if (rec.logs.length > 300) rec.logs.shift();
+              updateProgressRings();
+              if (activePopJobId === id) renderTaskModal();
+            }
+          } catch (e) {}
+        });
+        es.addEventListener("status", function (ev) {
+          try {
+            var snap = JSON.parse(ev.data);
+            rec.job = Object.assign({}, rec.job, snap);
+            updateProgressRings();
+            if (activePopJobId === id) renderTaskModal();
+            if (snap.status === "completed" || snap.status === "failed" || snap.status === "cancelled") {
+              es.close();
+              rec.es = null;
+              if (rec.onDone) {
+                var cb = rec.onDone;
+                rec.onDone = null;
+                cb(snap);
+              }
+            }
+          } catch (e) {}
+        });
+        es.onerror = function () {
+          if (rec.es) { rec.es.close(); rec.es = null; }
+        };
+      }
+
+      window.addEventListener("pagehide", function () { closeAllJobStreams(); });
+      window.addEventListener("beforeunload", function () { closeAllJobStreams(); });
+
       function closeTaskModal() {
         activePopJobId = null;
         activePopAnchor = null;
+        closeAllJobStreams();
         var pop = document.getElementById("taskPop");
         var popMask = document.getElementById("taskPopMask");
         if (pop) pop.classList.remove("open");
@@ -3719,19 +4519,23 @@
         var rec = taskStore[activePopJobId];
         var job = rec.job || {};
         var logs = rec.logs || [];
-        var kind = job.kind === "collect" ? "collect" : "translate";
+        var kind = job.kind === "collect" ? "collect" : (job.kind === "ingest" ? "ingest" : "translate");
         var st = job.status || "queued";
         var params = job.params || {};
         var isRunning = st === "queued" || st === "running";
         var derived = deriveTaskSteps(job, logs);
 
-        var kindLabel = kind === "collect" ? "多源采集" : "图文翻译";
+        var kindLabel = kind === "collect" ? "多源采集" : (kind === "ingest" ? "手动收编" : "图文翻译");
         var engLabel = kind === "collect"
           ? (params.useAiCuration ? (params.aiEngine || "agy") : "极速")
-          : (params.engine || "agy");
+          : (kind === "ingest"
+            ? (params.useAiSummary !== false ? (params.aiEngine || "agy") : "极速")
+            : (params.engine || "agy"));
         var title = kind === "collect"
           ? (params.topic || "新主题采集")
-          : (params.title || params.url || "文章图文翻译");
+          : (kind === "ingest"
+            ? ((job.result && job.result.item && job.result.item.title) || params.title || params.url || "手动收编链接")
+            : (params.title || params.url || "文章图文翻译"));
 
         var stepsHtml = derived.steps.map(function (step) {
           var ico = "";
@@ -3756,6 +4560,8 @@
         if (st === "completed") {
           if (kind === "collect" && job.result && job.result.topicId) {
             footHtml += '<button type="button" class="tc-btn primary" id="tpViewTopic">查看新主题 →</button>';
+          } else if (kind === "ingest" && job.result && job.result.topicId) {
+            footHtml += '<button type="button" class="tc-btn primary" id="tpViewIngest">查看收编文章 →</button>';
           } else if (kind === "translate") {
             var artDir = (job.result && job.result.artifact && job.result.artifact.jobDirName) || (job.result && job.result.jobDirName) || "";
             if (artDir) {
@@ -3768,7 +4574,7 @@
         }
         if (isRunning) {
           footHtml += '<button type="button" class="tc-btn danger" id="tpCancel">取消任务</button>';
-        } else if (kind === "collect") {
+        } else if (kind === "collect" || kind === "ingest") {
           footHtml += '<button type="button" class="tc-btn" id="tpDismiss">清除角标</button>';
         }
         footHtml += '<button type="button" class="tc-btn" id="tpCloseFoot">关闭</button>';
@@ -3843,6 +4649,22 @@
             window.scrollTo({ top: 0, behavior: "smooth" });
           });
         }
+        var viewIngestBtn = document.getElementById("tpViewIngest");
+        if (viewIngestBtn && job.result && job.result.topicId) {
+          viewIngestBtn.addEventListener("click", function () {
+            var r = job.result;
+            closeTaskModal();
+            curView = "all";
+            curDay = r.date || "ALL";
+            curTopic = r.topicId;
+            curSource = "ALL";
+            curPill = "ALL";
+            curTrFilter = "ALL";
+            if (r.item && r.item.id) openIds[r.item.id] = true;
+            render();
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          });
+        }
         var retryBtn = document.getElementById("tpRetryTr");
         if (retryBtn) {
           retryBtn.addEventListener("click", function () {
@@ -3870,6 +4692,7 @@
         activePopAnchor = anchorEl || null;
         positionTaskModal(activePopAnchor);
         document.getElementById("taskPopMask").classList.add("open");
+        ensureJobStream(jobId);
         renderTaskModal();
       }
 
@@ -3891,51 +4714,10 @@
           if (opts.onDone) existing.onDone = opts.onDone;
         }
         updateProgressRings();
-        if (activePopJobId === id) renderTaskModal();
-
-        var rec = taskStore[id];
-        if (rec.es || job.status === "completed" || job.status === "failed" || job.status === "cancelled") {
-          return;
+        if (activePopJobId === id) {
+          ensureJobStream(id);
+          renderTaskModal();
         }
-
-        // Open dedicated SSE stream for this job (supports concurrent tasks)
-        var es = new EventSource(API_BASE + "/api/jobs/" + encodeURIComponent(id) + "/events");
-        rec.es = es;
-        var seenLines = {};
-        rec.logs.forEach(function (l) { seenLines[l] = true; });
-
-        es.addEventListener("log", function (ev) {
-          try {
-            var d = JSON.parse(ev.data);
-            if (d && d.line && !seenLines[d.line]) {
-              seenLines[d.line] = true;
-              rec.logs.push(d.line);
-              if (rec.logs.length > 300) rec.logs.shift();
-              updateProgressRings();
-              if (activePopJobId === id) renderTaskModal();
-            }
-          } catch (e) {}
-        });
-        es.addEventListener("status", function (ev) {
-          try {
-            var snap = JSON.parse(ev.data);
-            rec.job = Object.assign({}, rec.job, snap);
-            updateProgressRings();
-            if (activePopJobId === id) renderTaskModal();
-            if (snap.status === "completed" || snap.status === "failed" || snap.status === "cancelled") {
-              es.close();
-              rec.es = null;
-              if (rec.onDone) {
-                var cb = rec.onDone;
-                rec.onDone = null;
-                cb(snap);
-              }
-            }
-          } catch (e) {}
-        });
-        es.onerror = function () {
-          if (rec.es) { rec.es.close(); rec.es = null; }
-        };
       }
 
       var dismissedJobIds = {};
@@ -3960,13 +4742,17 @@
             if (isLive) {
               if (!existing) {
                 trackJob(j, {
-                  onDone: function () { fetchIssuesFromBackend(); }
+                  onDone: function () {
+                    fetchIssuesFromBackend();
+                    if (BM) BM.load();
+                  }
                 });
                 if (j.kind === "translate") needTimelineRefresh = true;
               } else {
+                var prevLiveStatus = existing.job && existing.job.status;
                 existing.job = Object.assign({}, existing.job, j);
-                if (!existing.es) {
-                  trackJob(j, { onDone: function () { fetchIssuesFromBackend(); } });
+                if (prevLiveStatus !== j.status && j.kind === "translate") {
+                  needTimelineRefresh = true;
                 }
               }
             } else if (existing) {
@@ -3975,9 +4761,14 @@
               if (existing.es) { existing.es.close(); existing.es = null; }
               if (prevStatus !== j.status) {
                 needTimelineRefresh = true;
+                if (existing.onDone && (j.status === "completed" || j.status === "failed" || j.status === "cancelled")) {
+                  var cb = existing.onDone;
+                  existing.onDone = null;
+                  cb(j);
+                }
               }
-            } else if (!dismissedJobIds[j.id] && j.kind === "collect" && j.status === "failed") {
-              // Surface recent cross-device failed collect job so user can click ring to inspect reason
+            } else if (!dismissedJobIds[j.id] && (j.kind === "collect" || j.kind === "ingest") && j.status === "failed") {
+              // Surface recent cross-device failed collect/ingest job so user can click ring to inspect reason
               trackJob(j);
             }
           });
@@ -3991,9 +4782,17 @@
           } else if (sig && lastIssuesSig && sig !== lastIssuesSig) {
             lastIssuesSig = sig;
             await fetchIssuesFromBackend();
+            if (BM) await BM.load();
             needTimelineRefresh = false;
           } else if (sig && !lastIssuesSig) {
             lastIssuesSig = sig;
+          }
+
+          if (BM && typeof data.bookmarksRev === "number") {
+            await BM.syncRevision(data.bookmarksRev);
+          }
+          if (window.TopicNote && typeof data.noteRev === "number") {
+            window.TopicNote.syncRevision(data.noteRev);
           }
 
           if (needTimelineRefresh) {
@@ -4081,9 +4880,13 @@
             return;
           }
           trackJob(job, {
-            onDone: function () { fetchIssuesFromBackend(); }
+            onDone: function () {
+              fetchIssuesFromBackend();
+              if (BM) BM.load();
+            }
           });
           await fetchIssuesFromBackend();
+          if (curView === "saved") renderTimeline();
         } catch (e) {
           trMsg.textContent = "发起翻译失败：" + e.message;
         }
@@ -4094,6 +4897,19 @@
       var chTavilyXEl = document.getElementById("chTavilyX");
       if (chTavilyXEl) {
         chTavilyXEl.addEventListener("change", function () { tavilyXUserTouched = true; });
+      }
+      var chAihotEl = document.getElementById("chAihot");
+      var aihotHintEl = document.getElementById("aihotHintText");
+      function syncAihotHint() {
+        if (aihotHintEl && chAihotEl) aihotHintEl.style.display = chAihotEl.checked ? "" : "none";
+      }
+      if (chAihotEl) {
+        try { chAihotEl.checked = localStorage.getItem("ai_hot_enable_aihot") === "1"; } catch (e) {}
+        syncAihotHint();
+        chAihotEl.addEventListener("change", function () {
+          try { localStorage.setItem("ai_hot_enable_aihot", chAihotEl.checked ? "1" : "0"); } catch (e) {}
+          syncAihotHint();
+        });
       }
       function renderTavilyStatus(d) {
         var el = document.getElementById("tavilyStatusText");
@@ -4212,10 +5028,26 @@
         msg.textContent = "";
         btn.disabled = false;
         btn.textContent = "确认删除";
+        var savedInTarget = 0;
+        var seenDelNorm = {};
+        issues.forEach(function (iss) {
+          var hit = (opts.mode === "date") ? (iss.date === opts.key) : (iss.topicId === opts.key);
+          if (!hit) return;
+          (iss.sections || []).forEach(function (sec) {
+            (sec.items || []).forEach(function (it) {
+              var nu = BM ? BM.normalizeUrl(it.url) : it.url;
+              if (nu && !seenDelNorm[nu] && isUrlSaved(it.url)) {
+                seenDelNorm[nu] = true;
+                savedInTarget++;
+              }
+            });
+          });
+        });
+        var keepHint = savedInTarget > 0 ? ('，其中 <strong>' + savedInTarget + '</strong> 篇已收藏，将继续保留在「收藏」中') : '';
         if (opts.mode === "date") {
-          desc.innerHTML = '确定要删除日期 <strong>' + esc(opts.label) + '</strong> 下的全部内容吗？（共 ' + opts.count + ' 条，删除后不可恢复）';
+          desc.innerHTML = '确定要删除日期 <strong>' + esc(opts.label) + '</strong> 下的全部内容吗？（共 ' + opts.count + ' 条' + keepHint + '）';
         } else {
-          desc.innerHTML = '确定要删除主题 <strong>「' + esc(opts.label) + '」</strong> 下的全部内容吗？（共 ' + opts.count + ' 条，删除后不可恢复）';
+          desc.innerHTML = '确定要删除主题 <strong>「' + esc(opts.label) + '」</strong> 下的全部内容吗？（共 ' + opts.count + ' 条' + keepHint + '）';
         }
         delMask.classList.add("open");
       }
@@ -4265,7 +5097,7 @@
       try {
         if (localStorage.getItem("ai_hot_collect_ai") === "0") collectUseAi = false;
         var sw = parseInt(localStorage.getItem("ai_hot_collect_win") || "10", 10);
-        if (sw === 10 || sw === 30 || sw === 90) collectWindowDays = sw;
+        if (sw === 1 || sw === 3 || sw === 10 || sw === 30 || sw === 90) collectWindowDays = sw;
       } catch (e) {}
       function syncCollectModeUI() {
         document.querySelectorAll("[data-c-ai]").forEach(function (b) {
@@ -4303,7 +5135,220 @@
         document.getElementById("modalMsg").textContent = "";
         refreshTavilyStatus();
       }
-      document.getElementById("railNewTopicBtn").addEventListener("click", function () { closeMobileRail(); openModal(); });
+      document.getElementById("railNewTopicBtn").addEventListener("click", function () { closeAddPop(); closeMobileRail(); openModal(); });
+
+      // Manual ingest modal (POST /api/ingest/items)
+      var ingMask = document.getElementById("ingestModalMask");
+      var ingSecKey = "auto";
+      var ingUseAi = true;
+      var ingEngine = defaultEngine;
+      var ingDraftTags = [];
+
+      function renderIngestDraftTags() {
+        var row = document.getElementById("ingDraftTagsRow");
+        if (!row) return;
+        if (!ingDraftTags.length) {
+          row.style.display = "none";
+          row.innerHTML = "";
+          return;
+        }
+        row.style.display = "flex";
+        row.innerHTML = ingDraftTags.map(function (t) {
+          return '<button type="button" class="ltag-pill" data-ing-rm-tag="' + esc(t) + '" title="点击移除">' + esc(t) + ' ×</button>';
+        }).join("");
+        row.querySelectorAll("[data-ing-rm-tag]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            var name = b.getAttribute("data-ing-rm-tag");
+            ingDraftTags = ingDraftTags.filter(function (x) { return x !== name; });
+            renderIngestDraftTags();
+          });
+        });
+      }
+
+      document.getElementById("ingPickTagsBtn").addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (!BM) return;
+        BM.openDraftPicker(this, {
+          selectedTags: ingDraftTags,
+          onChange: function (nextTags) {
+            ingDraftTags = nextTags;
+            if (ingDraftTags.length) {
+              var cb = document.getElementById("ingAlsoBm");
+              if (cb) cb.checked = true;
+            }
+            renderIngestDraftTags();
+          }
+        });
+      });
+
+      function syncIngestUI() {
+        document.querySelectorAll("[data-ing-sec]").forEach(function (b) {
+          b.classList.toggle("on", b.getAttribute("data-ing-sec") === ingSecKey);
+        });
+        document.querySelectorAll("[data-ing-ai]").forEach(function (b) {
+          b.classList.toggle("on", (b.getAttribute("data-ing-ai") === "1") === ingUseAi);
+        });
+        document.querySelectorAll("[data-ing-eng]").forEach(function (b) {
+          b.classList.toggle("on", b.getAttribute("data-ing-eng") === ingEngine);
+        });
+        var engField = document.getElementById("ingEngField");
+        if (engField) engField.style.display = ingUseAi ? "" : "none";
+        var sel = document.getElementById("ingIssue");
+        var newField = document.getElementById("ingNewTopicField");
+        if (sel && newField) newField.style.display = sel.value === "__new__" ? "" : "none";
+      }
+
+      document.querySelectorAll("[data-ing-sec]").forEach(function (b) {
+        b.addEventListener("click", function () { ingSecKey = b.getAttribute("data-ing-sec") || "auto"; syncIngestUI(); });
+      });
+      document.querySelectorAll("[data-ing-ai]").forEach(function (b) {
+        b.addEventListener("click", function () { ingUseAi = b.getAttribute("data-ing-ai") === "1"; syncIngestUI(); });
+      });
+      document.querySelectorAll("[data-ing-eng]").forEach(function (b) {
+        b.addEventListener("click", function () { ingEngine = b.getAttribute("data-ing-eng") || "agy"; syncIngestUI(); });
+      });
+      document.getElementById("ingIssue").addEventListener("change", syncIngestUI);
+
+      function openIngestModal() {
+        ingEngine = defaultEngine;
+        var sel = document.getElementById("ingIssue");
+        var optsHtml = issues.map(function (iss) {
+          var val = iss.date + "::" + iss.topicId;
+          var label = iss.date + " · " + iss.topicName;
+          return '<option value="' + esc(val) + '">' + esc(label) + '</option>';
+        }).join("") + '<option value="__new__">+ 新建专题（默认：手动收编精选）</option>';
+        sel.innerHTML = optsHtml;
+        if (curTopic !== "ALL") {
+          var matched = issues.find(function (iss) {
+            return iss.topicId === curTopic && (curDay === "ALL" || iss.date === curDay);
+          });
+          if (matched) sel.value = matched.date + "::" + matched.topicId;
+        }
+        document.getElementById("ingModalMsg").textContent = "";
+        ingDraftTags = [];
+        var bmCb = document.getElementById("ingAlsoBm");
+        if (bmCb) bmCb.checked = false;
+        renderIngestDraftTags();
+        syncIngestUI();
+        ingMask.classList.add("open");
+        setTimeout(function () {
+          var uEl = document.getElementById("ingUrl");
+          if (uEl) uEl.focus();
+        }, 40);
+      }
+
+      document.getElementById("railIngestBtn").addEventListener("click", function () { closeAddPop(); closeMobileRail(); openIngestModal(); });
+      document.getElementById("closeIngestModal").addEventListener("click", function () { ingMask.classList.remove("open"); });
+      ingMask.addEventListener("click", function (e) { if (e.target === ingMask) ingMask.classList.remove("open"); });
+
+      document.getElementById("submitIngestBtn").addEventListener("click", async function () {
+        var urlVal = document.getElementById("ingUrl").value.trim();
+        var issueVal = document.getElementById("ingIssue").value;
+        var newTopicName = document.getElementById("ingNewTopicName").value.trim();
+        var customTitle = document.getElementById("ingTitle").value.trim();
+        var customNote = document.getElementById("ingNote").value.trim();
+        var alsoBm = !!(document.getElementById("ingAlsoBm") && document.getElementById("ingAlsoBm").checked) || ingDraftTags.length > 0;
+        var draftTagsCopy = ingDraftTags.slice();
+        var autoTr = document.getElementById("ingAutoTr").checked;
+        var msgEl = document.getElementById("ingModalMsg");
+        var submitBtn = document.getElementById("submitIngestBtn");
+
+        if (!urlVal) { msgEl.textContent = "请先粘贴文章原文链接"; return; }
+        if (!/^https?:\/\//i.test(urlVal)) { msgEl.textContent = "链接须以 http:// 或 https:// 开头"; return; }
+        if (!backendOnline) {
+          msgEl.textContent = "后端未连接，请先启动 backend/start.sh 并访问 http://127.0.0.1:8787/";
+          return;
+        }
+
+        var payload = {
+          async: true,
+          url: urlVal,
+          title: customTitle,
+          snippet: customNote,
+          sectionKey: ingSecKey === "auto" ? "" : ingSecKey,
+          useAiSummary: ingUseAi,
+          aiEngine: ingEngine,
+          autoTranslate: autoTr,
+          translateImages: false,
+          exportObsidian: false,
+          alsoBookmark: alsoBm,
+          learningTags: draftTagsCopy
+        };
+        if (issueVal === "__new__") {
+          payload.topicId = "__new__";
+          payload.topicName = newTopicName || "手动收编精选";
+        } else if (issueVal.indexOf("::") !== -1) {
+          var parts = issueVal.split("::");
+          payload.date = parts[0];
+          payload.topicId = parts.slice(1).join("::");
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = "提交收编任务…";
+        msgEl.textContent = "正在提交后台收编任务…";
+
+        try {
+          var res = await fetch(API_BASE + "/api/ingest/items", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          var data = await res.json();
+          if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+
+          ingMask.classList.remove("open");
+          document.getElementById("ingUrl").value = "";
+          document.getElementById("ingTitle").value = "";
+          document.getElementById("ingNote").value = "";
+          document.getElementById("ingNewTopicName").value = "";
+          document.getElementById("ingAutoTr").checked = false;
+          if (document.getElementById("ingAlsoBm")) document.getElementById("ingAlsoBm").checked = false;
+          ingDraftTags = [];
+          renderIngestDraftTags();
+
+          if (data.job && data.job.id) {
+            trackJob(data.job, {
+              onDone: async function (finishedJob) {
+                var r = finishedJob && finishedJob.result;
+                if (r && r.translationJob && r.translationJob.id) {
+                  trackJob(r.translationJob, {
+                    onDone: function () {
+                      fetchIssuesFromBackend();
+                      if (BM) BM.load();
+                    }
+                  });
+                }
+                if (r && r.item && r.item.id) {
+                  openIds[r.item.id] = true;
+                }
+                await fetchIssuesFromBackend();
+                if (BM && (alsoBm || (r && r.bookmarked))) await BM.load();
+              }
+            });
+            // Immediately show step-by-step progress popover anchored near the live ring
+            var ringBtn = document.querySelector('#collectRings [data-watch-job="' + data.job.id + '"]');
+            openTaskModal(data.job.id, ringBtn || document.getElementById("collectRings"));
+          } else {
+            if (alsoBm && data.item && BM) {
+              await BM.saveBookmark(data.item, { addTags: draftTagsCopy });
+            }
+            if (data.date && data.topicId) {
+              curView = "all"; curDay = data.date; curTopic = data.topicId;
+              curSource = "ALL"; curPill = "ALL"; curTrFilter = "ALL";
+            }
+            if (data.item && data.item.id) openIds[data.item.id] = true;
+            if (data.translationJob && data.translationJob.id) {
+              trackJob(data.translationJob, { onDone: function () { fetchIssuesFromBackend(); } });
+            }
+            await fetchIssuesFromBackend();
+          }
+        } catch (err) {
+          msgEl.textContent = "收编失败：" + err.message;
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "收编入库";
+        }
+      });
       document.getElementById("closeModal").addEventListener("click", function () { mask.classList.remove("open"); });
       mask.addEventListener("click", function (e) { if (e.target === mask) mask.classList.remove("open"); });
       document.getElementById("submitTopic").addEventListener("click", async function () {
@@ -4445,36 +5490,8 @@
         if (installBtn) installBtn.style.display = "none";
       });
 
-      // Global Scroll Lock Controller for all Modals, Popovers & Mobile Drawer
-      (function initModalScrollLock() {
-        var overlayIds = ["modalMask", "delConfirmMask", "trModalMask", "taskPopMask", "railMask"];
-        var overlays = overlayIds.map(function (id) { return document.getElementById(id); }).filter(Boolean);
-        function syncScrollLock() {
-          var anyOpen = overlays.some(function (el) { return el.classList.contains("open"); });
-          var wasOpen = document.documentElement.classList.contains("modal-open");
-          if (anyOpen && !wasOpen) {
-            var sbw = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
-            if (sbw > 0) document.body.style.paddingRight = sbw + "px";
-            document.documentElement.classList.add("modal-open");
-            document.body.classList.add("modal-open");
-          } else if (!anyOpen && wasOpen) {
-            document.documentElement.classList.remove("modal-open");
-            document.body.classList.remove("modal-open");
-            document.body.style.paddingRight = "";
-          }
-        }
-        var mo = new MutationObserver(syncScrollLock);
-        overlays.forEach(function (el) {
-          mo.observe(el, { attributes: true, attributeFilter: ["class"] });
-          el.addEventListener("wheel", function (e) {
-            if (e.target === el) e.preventDefault();
-          }, { passive: false });
-          el.addEventListener("touchmove", function (e) {
-            if (e.target === el) e.preventDefault();
-          }, { passive: false });
-        });
-        syncScrollLock();
-      })();
+      // Scroll lock & wheel/touch scroll containment for all modals, popovers & drawers
+      // is handled centrally by scroll-guard.js (loaded in <head> / body).
 
       // Restore view & scroll position smoothly when returning from article.html on a cold load
       var restoredScrollY = 0;
@@ -4490,6 +5507,7 @@
             if (typeof retSt.curTopic === "string" && (retSt.curTopic === "ALL" || issues.some(function (x) { return x.topicId === retSt.curTopic; }))) curTopic = retSt.curTopic;
             if (typeof retSt.curSource === "string") curSource = retSt.curSource;
             if (typeof retSt.curPill === "string") curPill = retSt.curPill;
+            if (typeof retSt.curLearningTag === "string") curLearningTag = retSt.curLearningTag;
             if (retSt.curTrFilter === "ALL" || retSt.curTrFilter === "translated" || retSt.curTrFilter === "untranslated") curTrFilter = retSt.curTrFilter;
             if (typeof retSt.query === "string" && retSt.query) {
               query = retSt.query;
@@ -4500,14 +5518,53 @@
         }
       } catch (e) {}
 
+      if (BM) {
+        BM.onChange(function () {
+          renderSidebar();
+          if (curView === "saved") {
+            renderPills();
+            renderTimeline();
+            return;
+          }
+          // In "all" view, update bookmark icons & expanded-card tags in place without disrupting scroll or open animations
+          document.querySelectorAll("[data-bm-url]").forEach(function (btn) {
+            var nu = btn.getAttribute("data-bm-url");
+            var saved = isUrlSaved(nu);
+            btn.classList.toggle("saved", saved);
+            btn.setAttribute("aria-pressed", saved ? "true" : "false");
+            btn.setAttribute("aria-label", saved ? "编辑收藏与学习标签" : "收藏");
+            btn.setAttribute("title", saved ? "编辑学习标签 / 取消收藏" : "点击收藏");
+            var svg = btn.querySelector("svg");
+            if (svg) svg.setAttribute("fill", saved ? "currentColor" : "none");
+          });
+        });
+      }
+
       render();
+      if (window.TopicNote) {
+        window.TopicNote.init({ apiBase: API_BASE, page: "index" });
+        var noteSw = document.getElementById("noteToggleSwitch");
+        function syncNoteSwitchUI(on) {
+          if (noteSw) noteSw.setAttribute("aria-checked", on ? "true" : "false");
+        }
+        syncNoteSwitchUI(window.TopicNote.isEnabled());
+        window.TopicNote.onChange(syncNoteSwitchUI);
+        if (noteSw) {
+          noteSw.addEventListener("click", function () {
+            window.TopicNote.setEnabled(!window.TopicNote.isEnabled());
+          });
+        }
+      }
       if (restoredScrollY > 0) {
         window.scrollTo({ top: restoredScrollY, behavior: "instant" });
       }
       checkHealth().then(function () {
         if (backendOnline) {
           fetchIssuesFromBackend().then(function () {
-            syncFromBackend({ init: true });
+            var bmInit = BM ? BM.load().then(function () { return BM.migrateLegacyIfNeeded(); }) : Promise.resolve();
+            bmInit.then(function () {
+              syncFromBackend({ init: true });
+            });
           });
         }
       });
@@ -4520,13 +5577,11 @@
           if (document.documentElement.getAttribute("data-theme") !== t) applyTheme(t);
           var fs = localStorage.getItem("ai_hot_font_size") || "md";
           if (document.documentElement.getAttribute("data-font") !== fs) applyFontSize(fs);
-          var nextSavedRaw = localStorage.getItem("ai_hot_saved") || "{}";
-          if (nextSavedRaw !== JSON.stringify(savedIds)) {
-            savedIds = JSON.parse(nextSavedRaw) || {};
-            render();
-          }
         } catch (e) {}
-        if (backendOnline) syncFromBackend();
+        if (backendOnline) {
+          if (BM) BM.load();
+          syncFromBackend();
+        }
       });
 
       // Real-time cross-device / cross-tab sync (lightweight 3s poll while visible + instant on focus/visibility)

@@ -55,10 +55,15 @@ X_T1_HANDLES = {
 X_T1_5_HANDLES = {
     "karpathy",
     "sama",
+    "gdb",
     "simonw",
     "ylecun",
     "demishassabis",
     "darioamodei",
+    "satyanadella",
+    "arthurmensch",
+    "polynoamial",
+    "jeffdean",
     "ilyasut",
     "swyx",
     "emollick",
@@ -551,7 +556,7 @@ def fetch_tavily_web(
                 continue
             seen.add(url)
             host = urllib.parse.urlsplit(url).netloc.lower().removeprefix("www.")
-            if any(host == b or host.endswith("." + b) for b in config.BLOCKED_DOMAINS):
+            if config.is_blocked_domain(host):
                 continue
             content = re.sub(r"\s+", " ", (row.get("content") or "").strip())
             score = float(row.get("score") or 0.0)

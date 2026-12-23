@@ -17,8 +17,12 @@ from typing import Any, Dict, List, Optional
 # Ensure sibling imports work regardless of current working directory
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
+import article_chat
+import bookmarks
 import config
+import ingest
 import job_manager
+import note_storage
 import storage
 import tavily_collector
 import x_collector
@@ -31,7 +35,41 @@ class ApiHandler(BaseHTTPRequestHandler):
         sys.stdout.write(f"[HTTP] {self.address_string()} - {format % args}\n")
         sys.stdout.flush()
 
+    def _is_chat_path(self) -> bool:
+        p = urllib.parse.urlsplit(self.path).path
+        return (
+            p == "/api/chat"
+            or p.startswith("/api/chat/")
+            or p in ("/api/note", "/api/notes")
+            or p.startswith("/api/note/")
+            or p.startswith("/api/notes/")
+        )
+
+    def _check_chat_origin(self) -> bool:
+        """Allow direct local/LAN same-origin requests; block third-party cross-origin sites."""
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if not origin:
+            return True
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host and origin in (f"http://{host}", f"https://{host}"):
+            return True
+        try:
+            op = urllib.parse.urlsplit(origin)
+            if op.hostname in ("127.0.0.1", "localhost"):
+                return True
+        except Exception:
+            pass
+        return False
+
     def _cors_headers(self) -> None:
+        if self._is_chat_path():
+            origin = (self.headers.get("Origin") or "").strip()
+            if origin and self._check_chat_origin():
+                self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
+            return
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Accept")
@@ -54,6 +92,18 @@ class ApiHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         self.end_headers()
         self.wfile.write(data)
+
+    def _is_authorized_ingest(self) -> bool:
+        """Validate Bearer token when AI_HOT_INGEST_TOKEN is configured (local same-origin UI allowed)."""
+        auth = (self.headers.get("Authorization") or "").strip()
+        if auth.lower().startswith("bearer ") and auth[7:].strip() == config.INGEST_TOKEN:
+            return True
+        sec_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        host = (self.headers.get("Host") or "").strip().lower()
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if sec_site == "same-origin" and host and origin in (f"http://{host}", f"https://{host}"):
+            return True
+        return False
 
     def _read_json_body(self) -> Dict[str, Any]:
         length = int(self.headers.get("Content-Length") or 0)
@@ -89,6 +139,52 @@ class ApiHandler(BaseHTTPRequestHandler):
                 return self._send_json(200, tavily_collector.get_tavily_status())
             if path == "/api/issues":
                 return self._handle_get_issues()
+
+            if path == "/api/bookmarks":
+                return self._send_json(200, bookmarks.list_bookmarks_enriched())
+
+            if path == "/api/note":
+                if not self._check_chat_origin():
+                    return self._send_json(403, {"error": "禁止跨站访问便签接口"})
+                return self._send_json(200, note_storage.get_note())
+
+            if path == "/api/notes":
+                if not self._check_chat_origin():
+                    return self._send_json(403, {"error": "禁止跨站访问便签接口"})
+                return self._send_json(200, note_storage.list_notes())
+
+            if path == "/api/chat/engines":
+                if not self._check_chat_origin():
+                    return self._send_json(403, {"error": "禁止跨站访问伴读接口"})
+                return self._send_json(200, article_chat.CHAT_MANAGER.get_engines())
+
+            m_chat_msgs = re.fullmatch(r"/api/chat/conversations/([^/]+)/messages", path)
+            if m_chat_msgs:
+                if not self._check_chat_origin():
+                    return self._send_json(403, {"error": "禁止跨站访问伴读接口"})
+                conv_id = urllib.parse.unquote(m_chat_msgs.group(1))
+                limit = int(qs.get("limit", ["30"])[0])
+                before_id = (qs.get("before", [""])[0] or "").strip() or None
+                try:
+                    return self._send_json(200, article_chat.CHAT_MANAGER.list_messages(conv_id, limit=limit, before_id=before_id))
+                except KeyError as e:
+                    return self._send_json(404, {"error": str(e)})
+
+            m_chat_sse = re.fullmatch(r"/api/chat/runs/([^/]+)/events", path)
+            if m_chat_sse:
+                if not self._check_chat_origin():
+                    return self._send_json(403, {"error": "禁止跨站访问伴读接口"})
+                return self._handle_chat_sse(urllib.parse.unquote(m_chat_sse.group(1)))
+
+            m_chat_run = re.fullmatch(r"/api/chat/runs/([^/]+)", path)
+            if m_chat_run:
+                if not self._check_chat_origin():
+                    return self._send_json(403, {"error": "禁止跨站访问伴读接口"})
+                run = article_chat.CHAT_MANAGER.get_run_snapshot(urllib.parse.unquote(m_chat_run.group(1)))
+                if not run:
+                    return self._send_json(404, {"error": "伴读任务不存在"})
+                return self._send_json(200, {"run": run})
+
             if path == "/api/jobs":
                 kind = qs.get("kind", [None])[0]
                 limit = int(qs.get("limit", ["50"])[0])
@@ -155,6 +251,83 @@ class ApiHandler(BaseHTTPRequestHandler):
                 status = 200 if job.get("reused") else 202
                 return self._send_json(status, {"job": job})
 
+            if path == "/api/ingest/items":
+                if config.INGEST_TOKEN and not self._is_authorized_ingest():
+                    return self._send_json(401, {"error": "未授权：请在请求头提供有效的 Authorization: Bearer <AI_HOT_INGEST_TOKEN>"})
+                body = self._read_json_body()
+                if body.get("async") and not isinstance(body.get("items"), list):
+                    job = job_manager.MANAGER.submit_ingest(body)
+                    return self._send_json(202, {"job": job})
+                res = ingest.ingest_items_batch(body)
+                code = 200 if res.get("deduplicated") else 201
+                return self._send_json(code, res)
+
+            if path == "/api/bookmarks":
+                body = self._read_json_body()
+                res = bookmarks.upsert_bookmark(body)
+                return self._send_json(201 if res.get("created") else 200, res)
+
+            if path == "/api/bookmarks/migrate":
+                body = self._read_json_body()
+                res = bookmarks.migrate_legacy_keys(body.get("keys") or [])
+                return self._send_json(200, res)
+
+            if path == "/api/note":
+                if not self._check_chat_origin():
+                    return self._send_json(403, {"error": "禁止跨站访问便签接口"})
+                body = self._read_json_body()
+                code, res = note_storage.save_note(
+                    content=body.get("content", ""),
+                    base_revision=body.get("baseRevision"),
+                    force=bool(body.get("force", False)),
+                )
+                return self._send_json(code, res)
+
+            if path == "/api/notes":
+                if not self._check_chat_origin():
+                    return self._send_json(403, {"error": "禁止跨站访问便签接口"})
+                body = self._read_json_body()
+                code, res = note_storage.create_note(
+                    content=body.get("content", ""),
+                    note_id=body.get("id"),
+                )
+                return self._send_json(code, res)
+
+            m_note_id = re.fullmatch(r"/api/notes/([^/]+)", path)
+            if m_note_id:
+                if not self._check_chat_origin():
+                    return self._send_json(403, {"error": "禁止跨站访问便签接口"})
+                nid = urllib.parse.unquote(m_note_id.group(1))
+                body = self._read_json_body()
+                code, res = note_storage.upsert_note(
+                    note_id=nid,
+                    content=body.get("content", ""),
+                    base_revision=body.get("baseRevision"),
+                    force=bool(body.get("force", False)),
+                )
+                return self._send_json(code, res)
+
+            if path == "/api/chat/resolve":
+                if not self._check_chat_origin():
+                    return self._send_json(403, {"error": "禁止跨站访问伴读接口"})
+                body = self._read_json_body()
+                return self._send_json(200, article_chat.CHAT_MANAGER.resolve_and_load(body))
+
+            if path == "/api/chat/turns":
+                if not self._check_chat_origin():
+                    return self._send_json(403, {"error": "禁止跨站访问伴读接口"})
+                body = self._read_json_body()
+                res = article_chat.CHAT_MANAGER.submit_turn(body)
+                return self._send_json(200 if res.get("reused") else 202, res)
+
+            m_chat_cancel = re.fullmatch(r"/api/chat/runs/([^/]+)/cancel", path)
+            if m_chat_cancel:
+                if not self._check_chat_origin():
+                    return self._send_json(403, {"error": "禁止跨站访问伴读接口"})
+                run_id = urllib.parse.unquote(m_chat_cancel.group(1))
+                run = article_chat.CHAT_MANAGER.cancel_run(run_id)
+                return self._send_json(200, {"run": run})
+
             m_cancel = re.fullmatch(r"/api/jobs/([^/]+)/cancel", path)
             if m_cancel:
                 job_id = urllib.parse.unquote(m_cancel.group(1))
@@ -174,6 +347,47 @@ class ApiHandler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
+
+        if path == "/api/bookmarks":
+            qs = urllib.parse.parse_qs(parsed.query)
+            url = (qs.get("url") or [""])[0].strip()
+            if not url:
+                try:
+                    body = self._read_json_body()
+                    url = str(body.get("url") or "").strip()
+                except Exception:
+                    url = ""
+            if not url:
+                return self._send_json(400, {"error": "缺少参数 `url`"})
+            return self._send_json(200, bookmarks.delete_bookmark(url))
+
+        m_note_del = re.fullmatch(r"/api/notes/([^/]+)", path)
+        if m_note_del:
+            if not self._check_chat_origin():
+                return self._send_json(403, {"error": "禁止跨站访问便签接口"})
+            nid = urllib.parse.unquote(m_note_del.group(1))
+            try:
+                return self._send_json(200, note_storage.delete_note(nid))
+            except ValueError as e:
+                return self._send_json(400, {"error": str(e)})
+
+        m_chat_turn = re.fullmatch(r"/api/chat/conversations/([^/]+)/turns/([^/]+)", path)
+        if m_chat_turn:
+            if not self._check_chat_origin():
+                return self._send_json(403, {"error": "禁止跨站访问伴读接口"})
+            conv_id = urllib.parse.unquote(m_chat_turn.group(1))
+            turn_id = urllib.parse.unquote(m_chat_turn.group(2))
+            return self._send_json(200, article_chat.CHAT_MANAGER.delete_turn(conv_id, turn_id))
+
+        m_chat_conv = re.fullmatch(r"/api/chat/conversations/([^/]+)", path)
+        if m_chat_conv:
+            if not self._check_chat_origin():
+                return self._send_json(403, {"error": "禁止跨站访问伴读接口"})
+            conv_id = urllib.parse.unquote(m_chat_conv.group(1))
+            try:
+                return self._send_json(200, article_chat.CHAT_MANAGER.clear_conversation(conv_id))
+            except KeyError as e:
+                return self._send_json(404, {"error": str(e)})
 
         m_date = re.fullmatch(r"/api/issues/date/([^/]+)", path)
         if m_date:
@@ -260,6 +474,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             200,
             {
                 "issuesSig": storage.compute_sync_signature(),
+                "bookmarksRev": bookmarks.get_revision(),
+                "noteRev": note_storage.get_revision(),
                 "jobs": synced_jobs,
             },
         )
@@ -317,6 +533,48 @@ class ApiHandler(BaseHTTPRequestHandler):
             pass
         finally:
             job_manager.MANAGER.unsubscribe(job_id, q)
+
+    def _handle_chat_sse(self, run_id: str) -> None:
+        run = article_chat.CHAT_MANAGER.get_run_snapshot(run_id)
+        if not run:
+            return self._send_json(404, {"error": f"伴读任务不存在: {run_id}"})
+
+        self.send_response(200)
+        self._cors_headers()
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+
+        def _write_event(ev_name: str, data_obj: Any) -> None:
+            msg = f"event: {ev_name}\ndata: {json.dumps(data_obj, ensure_ascii=False)}\n\n"
+            self.wfile.write(msg.encode("utf-8"))
+            self.wfile.flush()
+
+        q = article_chat.CHAT_MANAGER.subscribe(run_id)
+        try:
+            latest = article_chat.CHAT_MANAGER.get_run_snapshot(run_id) or run
+            _write_event("snapshot", {"run": latest})
+            if latest.get("status") in ("completed", "failed", "cancelled"):
+                return
+
+            while True:
+                try:
+                    ev = q.get(timeout=15)
+                    _write_event(ev["event"], ev["data"])
+                    if ev["event"] in ("completed", "failed", "cancelled"):
+                        break
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    cur = article_chat.CHAT_MANAGER.get_run_snapshot(run_id)
+                    if cur and cur.get("status") in ("completed", "failed", "cancelled"):
+                        _write_event(cur["status"], {"run": cur, "message": cur.get("assistantMessage")})
+                        break
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            article_chat.CHAT_MANAGER.unsubscribe(run_id, q)
 
     def _handle_get_translation_detail(self, job_dir_name: str) -> None:
         if "/" in job_dir_name or "\\" in job_dir_name or ".." in job_dir_name:
@@ -411,6 +669,7 @@ class ReusableThreadingHTTPServer(ThreadingHTTPServer):
 
 def main() -> None:
     config.ensure_runtime_dirs()
+    article_chat.CHAT_MANAGER.ensure_ready()
     # Warm up initial seed data
     issues = storage.load_issues()
     tools = config.detect_cli_tools()

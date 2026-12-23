@@ -267,7 +267,14 @@ def classify_evidence_level(item: Dict[str, Any]) -> str:
     clean_sn = re.sub(r"\s+", " ", snippet).strip()
     clean_ti = re.sub(r"\s+", " ", title).strip()
     effective_len = len(body) if len(body) > len(clean_sn) else len(clean_sn)
-    if effective_len >= 120 and clean_sn.lower() != clean_ti.lower() and not clean_sn.lower().startswith(clean_ti.lower()[:60]):
+    has_cjk = bool(re.search(r"[\u4e00-\u9fff]", clean_sn))
+    min_abstract_len = 55 if has_cjk else 120
+    extra_beyond_title = len(clean_sn) - len(clean_ti)
+    is_title_dup = (
+        clean_sn.lower() == clean_ti.lower()
+        or (clean_ti and clean_sn.lower().startswith(clean_ti.lower()[:60]) and extra_beyond_title < 30)
+    )
+    if effective_len >= min_abstract_len and not is_title_dup:
         return "abstract"
     if len(body) >= 140:
         return "abstract"
@@ -282,11 +289,12 @@ def _needs_enrichment(item: Dict[str, Any]) -> bool:
     # Skip X/Twitter and Google News opaque JS redirect URLs (plain HTTP only gets login wall / JS wrapper)
     if host.endswith("x.com") or host.endswith("twitter.com") or host.endswith("news.google.com"):
         return False
+    # WeChat Official Account pages commonly block plain urllib; keep existing abstract if present
+    if host == "mp.weixin.qq.com" and classify_evidence_level(item) != "title_only":
+        return False
     # Always enrich GitHub repos (README + release notes)
     if host.endswith("github.com"):
         return True
-    # Skip Google News opaque redirect URLs that block non-JS clients unless needed,
-    # still attempt quick resolve only if snippet is title-only
     return classify_evidence_level(item) != "full"
 
 

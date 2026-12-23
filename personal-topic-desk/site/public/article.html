@@ -20,6 +20,22 @@
         if (fs === "sm" || fs === "md" || fs === "lg") document.documentElement.setAttribute("data-font", fs);
         var rw = parseInt(localStorage.getItem("ai_hot_article_right_w") || "", 10);
         if (rw >= 190 && rw <= 400) document.documentElement.style.setProperty("--right-rail-w", rw + "px");
+        function syncWco() {
+          var wco = navigator.windowControlsOverlay;
+          var vis = !!(wco && wco.visible);
+          document.documentElement.classList.toggle("has-wco", vis);
+          if (vis) {
+            var r = wco.getTitlebarAreaRect ? wco.getTitlebarAreaRect() : null;
+            var h = (r && r.height > 0) ? Math.round(r.height) : 38;
+            document.documentElement.style.setProperty("--wco-h", h + "px");
+          } else {
+            document.documentElement.style.removeProperty("--wco-h");
+          }
+        }
+        syncWco();
+        if (navigator.windowControlsOverlay && navigator.windowControlsOverlay.addEventListener) {
+          navigator.windowControlsOverlay.addEventListener("geometrychange", syncWco);
+        }
         var qs = new URLSearchParams(window.location.search);
         var dir = qs.get("dir");
         if (dir) {
@@ -40,6 +56,9 @@
   </style>
   <link rel="stylesheet" href="theme.css" />
   <link rel="stylesheet" href="article.css" />
+  <link rel="stylesheet" href="bookmarks.css" />
+  <link rel="stylesheet" href="article-chat.css" />
+  <link rel="stylesheet" href="note.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
@@ -48,15 +67,27 @@
   <script src="vendor/markdown-it.min.js"></script>
   <script src="vendor/purify.min.js"></script>
   <script src="article-markdown.js"></script>
+  <script src="scroll-guard.js"></script>
+  <script src="bookmarks.js"></script>
+  <script src="article-chat.js"></script>
+  <script src="note.js"></script>
 </head>
 <body>
+  <div class="wco-drag-bar" aria-hidden="true"></div>
   <div class="read-progress" id="readProgress" aria-hidden="true"></div>
 
-  <!-- Mobile Sticky Top Bar: Back + TOC + Font + Theme -->
+  <!-- Mobile Sticky Top Bar: Back + TOC + Bookmark + Font + Theme -->
   <header class="mobile-header">
     <a class="back-btn" href="index.html" style="padding:6px 8px;">← 返回</a>
     <div class="mobile-header-actions">
       <button class="m-chip-btn" id="mTocBtn" type="button" style="display:none;">目录</button>
+      <button class="m-chip-btn m-chat-btn" id="mChatBtn" type="button" aria-label="AI 伴读" title="向 AI 提问">
+        <span class="m-chat-dot" aria-hidden="true"></span>
+        <span class="m-chat-lbl">问 AI</span>
+      </button>
+      <button class="icon-action" id="mBmBtn" type="button" aria-label="收藏" title="收藏">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v17l-6-4-6 4z"/></svg>
+      </button>
       <button class="m-chip-btn" id="mFontBtn" type="button" aria-label="调整字号">字号</button>
       <button class="icon-action" id="mThemeBtn" type="button" aria-label="切换明暗主题" title="切换明暗主题">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
@@ -158,6 +189,23 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         </button>
       </div>
+      <div class="ltag-row" id="readerLearningTags" style="display:none;margin-top:0;"></div>
+
+      <button class="chat-entry-btn" id="chatEntryBtn" type="button" title="展开文章内 AI 伴读对话框" aria-expanded="false">
+        <span class="chat-entry-left">
+          <span class="chat-entry-spark" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z"/></svg>
+          </span>
+          <span class="chat-entry-label">AI 伴读</span>
+        </span>
+        <span class="chat-entry-badge">
+          <span class="chat-entry-dot" aria-hidden="true"></span>
+          <span class="chat-entry-count"></span>
+          <span class="chat-entry-cue">展开 ⌄</span>
+        </span>
+      </button>
+
+      <section class="chat-panel" id="chatPanel" aria-label="文章内 AI 伴读对话"></section>
 
       <div class="rail-section toc-section" id="tocSection" style="display:none;">
         <div class="meta-block-label">文章目录</div>
@@ -197,6 +245,9 @@
     <div class="lb-caption" id="lbCaption"></div>
   </div>
 
+  <!-- Mobile Chat Backdrop -->
+  <div class="chat-sheet-backdrop" id="chatSheetBackdrop" aria-hidden="true"></div>
+
   <!-- Mobile TOC Bottom Sheet -->
   <div class="toc-sheet-mask" id="tocSheetMask" role="dialog" aria-modal="true" aria-label="文章目录" hidden>
     <div class="toc-sheet">
@@ -214,6 +265,9 @@
       var params = new URLSearchParams(window.location.search);
       var targetId = params.get("id");
       var targetDir = params.get("dir");
+      var targetBookmark = params.get("bookmark") || "";
+      var BM = window.TopicBookmarks;
+      if (BM) BM.setApiBase(API_BASE);
 
       function esc(s) {
         return String(s || "").replace(/[&<>"']/g, function (c) {
@@ -278,11 +332,18 @@
         lbNextBtn.style.display = multi ? "inline-flex" : "none";
         lbMask.hidden = false;
         lbMask.classList.add("open");
+        var mThemeOpen = document.getElementById("metaThemeColor");
+        if (mThemeOpen) mThemeOpen.setAttribute("content", "#181816");
         syncBodyLock();
       }
       function closeLightbox() {
         lbMask.classList.remove("open");
         lbMask.hidden = true;
+        var mThemeClose = document.getElementById("metaThemeColor");
+        if (mThemeClose) {
+          var isDark = document.documentElement.getAttribute("data-theme") === "dark";
+          mThemeClose.setAttribute("content", isDark ? "#181816" : "#FFFFFF");
+        }
         syncBodyLock();
       }
       document.getElementById("lbCloseBtn").addEventListener("click", closeLightbox);
@@ -296,9 +357,17 @@
         else if (e.key === "ArrowRight") showLightbox(lbIndex + 1);
       });
 
+      var chatController = null;
+
       // Mobile TOC bottom sheet
       var tocSheetMask = document.getElementById("tocSheetMask");
-      function openTocSheet() { tocSheetMask.hidden = false; tocSheetMask.classList.add("open"); syncBodyLock(); }
+      function openTocSheet() {
+        if (chatController && chatController.isOpen()) chatController.close();
+        closeMFontPop();
+        tocSheetMask.hidden = false;
+        tocSheetMask.classList.add("open");
+        syncBodyLock();
+      }
       function closeTocSheet() { tocSheetMask.classList.remove("open"); tocSheetMask.hidden = true; syncBodyLock(); }
       document.getElementById("mTocBtn").addEventListener("click", openTocSheet);
       document.getElementById("tocSheetClose").addEventListener("click", closeTocSheet);
@@ -311,6 +380,7 @@
       mFontBtn.addEventListener("click", function (e) {
         e.stopPropagation();
         var willOpen = !mFontPop.classList.contains("open");
+        if (willOpen && chatController && chatController.isOpen()) chatController.close();
         mFontPop.hidden = !willOpen;
         mFontPop.classList.toggle("open", willOpen);
       });
@@ -433,6 +503,7 @@
         }
 
         var issues = window.AI_HOT_ISSUES || [];
+        var bmLoadPromise = BM ? BM.load() : Promise.resolve(false);
         var found = findArticleInIssues(issues);
         if (!found && (targetId || targetDir)) {
           try {
@@ -445,6 +516,20 @@
               }
             }
           } catch (e) {}
+        }
+        await bmLoadPromise;
+        // Fallback to saved bookmark snapshot if original archive was deleted
+        if (!found && BM) {
+          var bmRec = targetBookmark ? BM.get(targetBookmark) : null;
+          if (!bmRec && targetDir) {
+            var bmList = BM.getState().list || [];
+            bmRec = bmList.find(function (rec) {
+              return rec.card && rec.card.translation && rec.card.translation.jobDirName === targetDir;
+            }) || null;
+          }
+          if (bmRec) {
+            found = Object.assign({}, bmRec.card || bmRec.snapshot || {}, { url: bmRec.url || (bmRec.card && bmRec.card.url) || "" });
+          }
         }
 
         var jobDir = targetDir || (found && found.translation && found.translation.jobDirName) || "";
@@ -464,7 +549,36 @@
 
         if (!found && !trData) {
           document.getElementById("artTitle").textContent = "未找到对应文章";
-          revealReader();
+          // Mount per-article AI companion chat (lazy/non-blocking)
+        if (window.ArticleChat && typeof window.ArticleChat.init === "function") {
+          try {
+            chatController = window.ArticleChat.init({
+              apiBase: API_BASE,
+              articleId: (found && found.id) || targetId || "",
+              jobDirName: jobDir || "",
+              url: readerArticleObj.url || "",
+              bookmarkUrl: targetBookmark || "",
+              onBeforeOpen: function () {
+                closeTocSheet();
+                closeMFontPop();
+                if (lbMask.classList.contains("open")) closeLightbox();
+              }
+            });
+          } catch (e) {}
+        }
+
+        // Mount global Markdown scratchpad (honors user's Settings switch; offers 1-click article link insert)
+        if (window.TopicNote && typeof window.TopicNote.init === "function") {
+          try {
+            window.TopicNote.init({
+              apiBase: API_BASE,
+              page: "article",
+              articleMeta: { title: title, url: readerArticleObj.url || url }
+            });
+          } catch (e) {}
+        }
+
+        revealReader();
           return;
         }
 
@@ -578,22 +692,69 @@
           document.getElementById("metaScoreSection").style.display = "flex";
         }
 
-        // Bookmark button synced with index.html
-        var saved = {};
-        try { saved = JSON.parse(localStorage.getItem("ai_hot_saved") || "{}"); } catch (e) {}
-        var bmKey = (found && found.id) || jobDir;
+        // Shared bookmark & learning tags synced with backend & index.html
         var bmBtn = document.getElementById("bmBtn");
+        var mBmBtn = document.getElementById("mBmBtn");
+        var ltagsWrap = document.getElementById("readerLearningTags");
+        var readerArticleObj = Object.assign({}, found || {}, {
+          id: (found && found.id) || jobDir || "",
+          title: title,
+          author: author,
+          date: publishedDate,
+          brief: brief,
+          summary: (found && found.summary) || brief || "",
+          url: url && url !== "#" ? url : ((trData && trData.url) || targetBookmark || ""),
+          metric: metric,
+          score: score,
+          channels: (found && found.channels) || ["Web"]
+        });
+
         function syncBm() {
-          var on = !!saved[bmKey];
-          bmBtn.classList.toggle("saved", on);
-          bmBtn.querySelector("svg").setAttribute("fill", on ? "currentColor" : "none");
+          var on = !!(BM && readerArticleObj.url && BM.isSaved(readerArticleObj.url));
+          [bmBtn, mBmBtn].forEach(function (b) {
+            if (!b) return;
+            b.classList.toggle("saved", on);
+            b.setAttribute("aria-pressed", on ? "true" : "false");
+            b.setAttribute("title", on ? "编辑学习标签 / 取消收藏" : "点击收藏");
+            var svg = b.querySelector("svg");
+            if (svg) svg.setAttribute("fill", on ? "currentColor" : "none");
+          });
+          if (ltagsWrap && BM) {
+            var ltags = readerArticleObj.url ? BM.getTags(readerArticleObj.url) : [];
+            if (on) {
+              ltagsWrap.style.display = "flex";
+              ltagsWrap.innerHTML = (ltags.length
+                ? ltags.map(function (t) {
+                    return '<button type="button" class="ltag-pill" data-r-edit-tag="1" title="点击编辑学习标签">' + esc(t) + '</button>';
+                  }).join("")
+                : '') +
+                '<button type="button" class="ltag-pill add-ghost" data-r-edit-tag="1">' + (ltags.length ? '＋ 标签' : '＋ 添加学习标签') + '</button>';
+              ltagsWrap.querySelectorAll("[data-r-edit-tag]").forEach(function (el) {
+                el.addEventListener("click", function (e) {
+                  e.stopPropagation();
+                  BM.openEditor(readerArticleObj, el);
+                });
+              });
+            } else {
+              ltagsWrap.style.display = "none";
+              ltagsWrap.innerHTML = "";
+            }
+          }
         }
         syncBm();
-        bmBtn.addEventListener("click", function () {
-          if (saved[bmKey]) delete saved[bmKey]; else saved[bmKey] = true;
-          try { localStorage.setItem("ai_hot_saved", JSON.stringify(saved)); } catch (e) {}
-          syncBm();
-        });
+        if (BM) {
+          BM.onChange(syncBm);
+          [bmBtn, mBmBtn].forEach(function (b) {
+            if (!b) return;
+            b.addEventListener("click", function (e) {
+              e.stopPropagation();
+              BM.handleBookmarkClick(readerArticleObj, b);
+            });
+          });
+          document.addEventListener("visibilitychange", function () {
+            if (document.visibilityState === "visible") BM.load();
+          });
+        }
 
         // Copy origin URL
         var copyBtn = document.getElementById("copyBtn");
@@ -607,6 +768,35 @@
             }, 1500);
           }).catch(function () {});
         });
+
+        // Mount per-article AI companion chat (lazy/non-blocking)
+        if (window.ArticleChat && typeof window.ArticleChat.init === "function") {
+          try {
+            chatController = window.ArticleChat.init({
+              apiBase: API_BASE,
+              articleId: (found && found.id) || targetId || "",
+              jobDirName: jobDir || "",
+              url: readerArticleObj.url || "",
+              bookmarkUrl: targetBookmark || "",
+              onBeforeOpen: function () {
+                closeTocSheet();
+                closeMFontPop();
+                if (lbMask.classList.contains("open")) closeLightbox();
+              }
+            });
+          } catch (e) {}
+        }
+
+        // Mount global Markdown scratchpad (honors user's Settings switch; offers 1-click article link insert)
+        if (window.TopicNote && typeof window.TopicNote.init === "function") {
+          try {
+            window.TopicNote.init({
+              apiBase: API_BASE,
+              page: "article",
+              articleMeta: { title: title, url: readerArticleObj.url || url }
+            });
+          } catch (e) {}
+        }
 
         revealReader();
       }
@@ -655,18 +845,26 @@
       (function initRightRailResizer() {
         var shell = document.getElementById("readerShell");
         var resizer = document.getElementById("rightRailResizer");
+        var rightRailEl = document.getElementById("rightRail");
         if (!shell || !resizer) return;
         var MIN_W = 190, DEF_W = 244;
+        function isChatDocked() {
+          return !!(rightRailEl && rightRailEl.classList.contains("is-chat-docked"));
+        }
         function maxAllowedWidth() {
           var shellW = shell.getBoundingClientRect().width;
+          var cap = isChatDocked() ? 440 : 400;
+          var minW = isChatDocked() ? 280 : MIN_W;
           // Reserve left rail (~210px) + gaps (~90px) + prose min (540px)
-          return Math.max(MIN_W, Math.min(400, Math.floor(shellW - 840)));
+          return Math.max(minW, Math.min(cap, Math.floor(shellW - 840)));
         }
         function setWidth(w, persist) {
-          var clamped = Math.max(MIN_W, Math.min(maxAllowedWidth(), Math.round(w)));
+          var minW = isChatDocked() ? 280 : MIN_W;
+          var clamped = Math.max(minW, Math.min(maxAllowedWidth(), Math.round(w)));
           document.documentElement.style.setProperty("--right-rail-w", clamped + "px");
           if (persist) {
-            try { localStorage.setItem("ai_hot_article_right_w", String(clamped)); } catch (e) {}
+            var key = isChatDocked() ? "ai_hot_chat_rail_w" : "ai_hot_article_right_w";
+            try { localStorage.setItem(key, String(clamped)); } catch (e) {}
           }
         }
         try {
@@ -697,7 +895,7 @@
           var padRight = parseFloat(getComputedStyle(shell).paddingRight) || 0;
           setWidth(rect.right - padRight - e.clientX, true);
         });
-        resizer.addEventListener("dblclick", function () { setWidth(DEF_W, true); });
+        resizer.addEventListener("dblclick", function () { setWidth(isChatDocked() ? 348 : DEF_W, true); });
       })();
 
       // Reading progress bar

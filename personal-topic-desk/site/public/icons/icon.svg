@@ -1,7 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#F5F5F2"/>
-  <rect x="12" y="12" width="488" height="488" rx="102" fill="none" stroke="#E8E8E3" stroke-width="6"/>
-  <circle cx="204" cy="256" r="118" fill="#FF3B30"/>
-  <circle cx="308" cy="256" r="118" fill="#1A44E6"/>
-  <path d="M256 150.2 A118 118 0 0 1 256 361.8 A118 118 0 0 1 256 150.2 Z" fill="#3B2476"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" fill="none" role="img" aria-label="Personal Topic Desk">
+  <defs>
+    
+    <clipPath id="ptd-p-clip">
+      <path d="M10 10H34A23 23 0 0 1 34 56H24V110H10Z" />
+    </clipPath>
+  </defs>
+
+  
+  <path fill="#E33B2C" fill-rule="evenodd" d="M10 10H34A23 23 0 0 1 34 56H24V110H10ZM24 24V42H34A9 9 0 0 0 34 24Z" />
+
+  
+  <path fill="#1E4D9C" d="M36 10H110V24H82V64H68V24H36ZM44 62H60V76H44Z" />
+
+  
+  <rect x="36" y="10" width="24" height="14" fill="#4A226B" clip-path="url(#ptd-p-clip)" />
+
+  
+  <rect x="58" y="62" width="14" height="48" fill="#E33B2C" />
+
+  
+  <path fill="#4A226B" d="M58 62H86A24 24 0 0 1 86 110H58V96H86A10 10 0 0 0 86 76H58Z" />
 </svg>

@@ -205,6 +205,77 @@ class JobManager:
             )
             self._emit_status(job_id, snap)
 
+    def submit_ingest(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        url = str(params.get("url") or "").strip()
+        if not url:
+            raise ValueError("请提供文章原文链接 `url`")
+        if not (url.startswith("http://") or url.startswith("https://")):
+            raise ValueError("仅支持有效的 `http://` 或 `https://` 链接")
+
+        job_id = f"ing-{uuid.uuid4().hex[:10]}"
+        clean_params = {
+            "url": url,
+            "date": str(params.get("date") or "").strip(),
+            "topicId": str(params.get("topicId") or "").strip(),
+            "topicName": str(params.get("topicName") or "").strip(),
+            "audience": str(params.get("audience") or "").strip(),
+            "sectionKey": str(params.get("sectionKey") or "").strip(),
+            "title": str(params.get("title") or "").strip(),
+            "snippet": str(params.get("snippet") or params.get("note") or "").strip(),
+            "useAiSummary": bool(params.get("useAiSummary", True)),
+            "aiEngine": str(params.get("aiEngine") or "agy").strip().lower(),
+            "overwrite": bool(params.get("overwrite", False)),
+            "autoTranslate": bool(params.get("autoTranslate", False)),
+            "translateImages": bool(params.get("translateImages", False)),
+            "exportObsidian": bool(params.get("exportObsidian", False)),
+            "alsoBookmark": bool(params.get("alsoBookmark", False)),
+            "learningTags": params.get("learningTags") if isinstance(params.get("learningTags"), list) else [],
+        }
+        record = {
+            "id": job_id,
+            "kind": "ingest",
+            "status": "queued",
+            "params": clean_params,
+            "progress": "已入队，等待抓取目标页面…",
+            "createdAt": storage.now_iso(),
+            "updatedAt": storage.now_iso(),
+            "result": None,
+            "error": None,
+        }
+        storage.update_job(job_id, record)
+        self._collect_pool.submit(self._run_ingest_job, job_id, clean_params)
+        return record
+
+    def _run_ingest_job(self, job_id: str, params: Dict[str, Any]) -> None:
+        import ingest
+
+        snap = storage.update_job(job_id, {"status": "running", "progress": "开始手动收编…"})
+        self._emit_status(job_id, snap)
+        try:
+            res = ingest.ingest_single_item(params, log=lambda m: self._emit_log(job_id, m))
+            item_title = (res.get("item") or {}).get("title") or params.get("url") or ""
+            prog = (
+                f"链接已在专题中（已定位）：{item_title[:48]}"
+                if res.get("deduplicated")
+                else f"收编完成：{item_title[:48]}"
+            )
+            snap = storage.update_job(
+                job_id,
+                {
+                    "status": "completed",
+                    "progress": prog,
+                    "result": res,
+                },
+            )
+            self._emit_status(job_id, snap)
+        except Exception as e:
+            self._emit_log(job_id, f"[错误] {e}")
+            snap = storage.update_job(
+                job_id,
+                {"status": "failed", "progress": "手动收编失败", "error": str(e)},
+            )
+            self._emit_status(job_id, snap)
+
     def submit_translate(self, params: Dict[str, Any]) -> Dict[str, Any]:
         url = (params.get("url") or "").strip()
         if not url:

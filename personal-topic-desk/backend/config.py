@@ -20,6 +20,9 @@ DATA_DIR = BACKEND_DIR / "data"
 LOGS_DIR = DATA_DIR / "logs"
 ISSUES_JSON = DATA_DIR / "issues.json"
 JOBS_JSON = DATA_DIR / "jobs.json"
+BOOKMARKS_JSON = DATA_DIR / "bookmarks.json"
+NOTE_JSON = DATA_DIR / "note.json"
+CHAT_DB_PATH = DATA_DIR / "article_chat.sqlite3"
 TOPICS_DIR = WORKSPACE_ROOT / "topics"
 ARTICLES_DIR = WORKSPACE_ROOT / "articles"
 
@@ -36,12 +39,15 @@ OBSIDIAN_ROOT = pathlib.Path(
 # Server settings (default 0.0.0.0 so desktop 127.0.0.1 and mobile LAN share one unified process)
 HOST = os.environ.get("AI_HOT_HOST", "0.0.0.0")
 PORT = int(os.environ.get("AI_HOT_PORT", "8787"))
+INGEST_TOKEN = os.environ.get("AI_HOT_INGEST_TOKEN", "").strip()
 
 # Concurrency & timeouts
 MAX_TRANSLATE_WORKERS = int(os.environ.get("AI_HOT_MAX_TRANSLATE_WORKERS", "2"))
 MAX_COLLECT_WORKERS = int(os.environ.get("AI_HOT_MAX_COLLECT_WORKERS", "2"))
+MAX_CHAT_WORKERS = int(os.environ.get("AI_HOT_MAX_CHAT_WORKERS", "2"))
 TRANSLATE_TIMEOUT_SEC = int(os.environ.get("AI_HOT_TRANSLATE_TIMEOUT", "1800"))  # 30 min
 AI_CURATION_TIMEOUT_SEC = int(os.environ.get("AI_HOT_CURATION_TIMEOUT", "240"))  # 4 min
+CHAT_TIMEOUT_SEC = int(os.environ.get("AI_HOT_CHAT_TIMEOUT", "90"))  # 90 sec
 
 # Default RSS feeds pool for general AI/tech topics
 DEFAULT_RSS_FEEDS = [
@@ -99,6 +105,10 @@ T1_OFFICIAL_DOMAINS = (
     "vercel.com",
     "modelcontextprotocol.io",
     "langchain.dev",
+    "langchain.com",
+    "blog.github.com",
+    "github.blog",
+    "vllm.ai",
     "nvidia.com",
     "microsoft.com",
     "aws.amazon.com",
@@ -148,6 +158,11 @@ T1_5_BUILDER_DOMAINS = (
     "sspai.com",
 )
 
+# Exact subdomain allowlist checked BEFORE BLOCKED_DOMAINS (e.g. WeChat Official Accounts under qq.com)
+ALLOWED_SUBDOMAINS = (
+    "mp.weixin.qq.com",
+)
+
 # Low-value reprint portals / aggregator domains to drop during collection
 BLOCKED_DOMAINS = (
     "sohu.com",
@@ -176,8 +191,19 @@ BLOCKED_DOMAINS = (
     "21jingji.com",
 )
 
-# Maximum share of final items allowed from generic Web news when other channels have candidates
+
+def is_blocked_domain(host: str) -> bool:
+    h = (host or "").strip().lower().removeprefix("www.")
+    if not h:
+        return False
+    if any(h == a or h.endswith("." + a) for a in ALLOWED_SUBDOMAINS):
+        return False
+    return any(h == b or h.endswith("." + b) for b in BLOCKED_DOMAINS)
+
+
+# Maximum share of final items allowed from generic Web news / GitHub when other channels have candidates
 WEB_CHANNEL_MAX_RATIO = float(os.environ.get("AI_HOT_WEB_MAX_RATIO", "0.30"))
+GITHUB_CHANNEL_MAX_RATIO = float(os.environ.get("AI_HOT_GITHUB_MAX_RATIO", "0.35"))
 
 
 def detect_cli_tools() -> dict:

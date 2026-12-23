@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import aihot_collector
 import config
 import content_fetcher
 import storage
@@ -306,9 +307,10 @@ def expand_bilingual_queries(
                                 if t not in merged_t and t not in GENERIC_NOISE_TOKENS:
                                     merged_t.append(t)
                             plan["match_tokens"] = merged_t[:16]
+                        avoid_note = f" | 排除={plan['avoid'][:3]}" if plan.get("avoid") else ""
                         logger(
                             f"[检索规划] AI 规划完成 | 维度={plan['facets'][:4]} | "
-                            f"中文={plan['zh_queries']} | 英文={plan['en_queries']}"
+                            f"中文={plan['zh_queries']} | 英文={plan['en_queries']}{avoid_note}"
                         )
             except Exception as e:
                 logger(f"[检索规划] AI 扩展跳过（使用内置双语规则）: {e}")
@@ -466,8 +468,9 @@ def fetch_github(
     if gh_token:
         headers["Authorization"] = f"Bearer {gh_token}"
 
-    gh_window = max(int(window_days or 10), 30)
+    gh_window = max(int(window_days or 10), 7)
     cutoff_ymd = (datetime.now() - timedelta(days=gh_window)).strftime("%Y-%m-%d")
+    new_cutoff_ymd = (datetime.now() - timedelta(days=max(14, gh_window))).strftime("%Y-%m-%d")
     min_stars = max(10, config.MIN_GITHUB_STARS_NEW_T2)
     gh_queries = _make_concise_queries(queries, max_words=2, limit=3)
     rel_tokens = [t.lower() for t in (match_tokens or []) if len(t) >= 2 and t.lower() not in GENERIC_NOISE_TOKENS]
@@ -475,8 +478,12 @@ def fetch_github(
         part for t in rel_tokens if " " in t for part in t.split()
         if len(part) >= 4 and part not in GENERIC_NOISE_TOKENS and part not in TITLE_STOPWORDS
     }
-    for q in gh_queries:
-        full_q = f"{q} stars:>={min_stars} pushed:>={cutoff_ymd}"
+    for qi, q in enumerate(gh_queries):
+        # On short windows (<= 3d), prioritize genuinely newly-created breakout repos on the first query
+        if int(window_days or 10) <= 3 and qi == 0:
+            full_q = f"{q} stars:>={min_stars} created:>={new_cutoff_ymd}"
+        else:
+            full_q = f"{q} stars:>={min_stars} pushed:>={cutoff_ymd}"
         url = (
             "https://api.github.com/search/repositories"
             f"?q={urllib.parse.quote(full_q)}&sort=stars&order=desc&per_page=15"
@@ -530,6 +537,7 @@ def fetch_rss(
     window_days: int = 10,
     source_tags: Optional[List[str]] = None,
     prefer_zh: bool = False,
+    is_broad_hotspot: bool = False,
 ) -> List[Dict[str, Any]]:
     feeds = config.load_rss_sources(source_tags=source_tags, prefer_zh=prefer_zh, max_feeds=16)
     for cf in custom_feeds or []:
@@ -594,10 +602,16 @@ def fetch_rss(
                 desc = _strip_html(desc_raw)
                 full_text = _strip_html(full_raw) if len(full_raw) > len(desc_raw) else desc
                 blob = f"{title} {desc[:500]}".lower()
-                phrase_hit = any(_token_hit(tok, blob) for tok in strict_tokens)
-                sub_hits = sum(1 for sw in sub_words if _token_hit(sw, blob)) if (not phrase_hit and sub_words) else 0
-                if strict_tokens and not phrase_hit and sub_hits < 2:
-                    continue
+                # On broad AI hotspot runs, dedicated AI/tech feeds should not be hard-dropped by narrow tokens
+                feed_tags = set(feed.get("tags") or [])
+                skip_kw_gate = is_broad_hotspot and (
+                    feed_tier in ("official", "builder") or bool(feed_tags & {"models", "agents", "research", "open-source"})
+                )
+                if not skip_kw_gate:
+                    phrase_hit = any(_token_hit(tok, blob) for tok in strict_tokens)
+                    sub_hits = sum(1 for sw in sub_words if _token_hit(sw, blob)) if (not phrase_hit and sub_words) else 0
+                    if strict_tokens and not phrase_hit and sub_hits < 2:
+                        continue
                 dom = urllib.parse.urlsplit(link or furl).netloc.lower().replace("www.", "")
                 rows.append({
                     "channel": "RSS",
@@ -708,7 +722,7 @@ def fetch_reddit(queries: List[str], window_days: int, log: Callable[[str], None
 
     results: List[Dict[str, Any]] = []
     seen = set()
-    t_param = "week" if window_days <= 10 else "month"
+    t_param = "day" if window_days <= 2 else ("week" if window_days <= 10 else "month")
 
     for q in queries[:2]:
         url = (
@@ -765,7 +779,7 @@ TIER_RANK = {"T1": 3, "T1_5": 2, "T2": 1}
 
 CONTENT_TYPE_TO_SECTION_TAG = {
     "model_release": ("sec2", "模型发布"),
-    "product_launch": ("sec1", "产品上新"),
+    "product_launch": ("sec2", "产品发布"),
     "tool_or_prompt": ("sec1", "实战玩法"),
     "research_paper": ("sec2", "论文研究"),
     "industry_event": ("sec2", "行业动态"),
@@ -1062,35 +1076,38 @@ def _dedupe_and_score(
     expired_dropped = 0
     spam_dropped = 0
     low_traction_dropped = 0
+    low_tavily_dropped = 0
 
-    def _passes_t2_traction(it: Dict[str, Any], tier: str) -> bool:
-        """Enforce minimum community validation on T2 GitHub/HN/X items (T1/T1.5 exempt)."""
+    def _passes_t2_traction(it: Dict[str, Any], tier: str) -> str:
+        """Enforce minimum community validation on T2 GitHub/HN/X items (T1/T1.5 exempt).
+        Returns '' if passed, or a reason tag ('traction' | 'tavily') if dropped.
+        """
         if tier in ("T1", "T1_5"):
-            return True
+            return ""
         ch = it.get("channel") or ""
         if ch == "GitHub":
             stars = int(it.get("stars") or 0)
             created_ymd = (it.get("createdAt") or "").strip()
             is_brand_new = bool(created_ymd and _is_within_window(created_ymd, 14, allow_unknown=False))
             min_s = config.MIN_GITHUB_STARS_NEW_T2 if is_brand_new else config.MIN_GITHUB_STARS_T2
-            return stars >= min_s
+            return "" if stars >= min_s else "traction"
         if ch == "Hacker News":
             pts = int(it.get("points") or 0)
             cmts = int(it.get("comments") or 0)
-            return pts >= config.MIN_HN_POINTS_T2 or cmts >= config.MIN_HN_COMMENTS_T2
+            return "" if (pts >= config.MIN_HN_POINTS_T2 or cmts >= config.MIN_HN_COMMENTS_T2) else "traction"
         if ch == "X":
             if it.get("viaTavily"):
                 if it.get("isXArticle"):
-                    return True
-                return float(it.get("tavilyScore") or 0.0) >= 0.45
+                    return ""
+                return "" if float(it.get("tavilyScore") or 0.0) >= 0.30 else "tavily"
             likes = int(it.get("likes") or 0)
             rts = int(it.get("retweets") or 0)
             if it.get("isXArticle"):
-                return True
+                return ""
             if likes == 0 and rts == 0 and it.get("signal", 0) >= config.MIN_X_LIKES_T2:
-                return True
-            return likes >= config.MIN_X_LIKES_T2 or rts >= config.MIN_X_RETWEETS_T2
-        return True
+                return ""
+            return "" if (likes >= config.MIN_X_LIKES_T2 or rts >= config.MIN_X_RETWEETS_T2) else "traction"
+        return ""
 
     specific_tokens = [t.lower() for t in match_tokens if len(t) >= 2 and t.lower() not in GENERIC_NOISE_TOKENS]
     if not specific_tokens:
@@ -1108,7 +1125,7 @@ def _dedupe_and_score(
         url_host = urllib.parse.urlsplit(url).netloc.lower().removeprefix("www.")
         pub_host = (it.get("publisherDomain") or "").lower().removeprefix("www.")
         handle_host = (it.get("handle") or "").lower().removeprefix("www.")
-        if any(_domain_matches(h, config.BLOCKED_DOMAINS) for h in (url_host, pub_host, handle_host)):
+        if any(config.is_blocked_domain(h) for h in (url_host, pub_host, handle_host)):
             spam_dropped += 1
             continue
 
@@ -1124,7 +1141,7 @@ def _dedupe_and_score(
                 ymd = sf_ymd
 
         # Strict unified time window enforcement across all channels
-        ch_win = max(int(window_days or 10), 30) if it.get("channel") == "GitHub" else window_days
+        ch_win = max(int(window_days or 10), 7) if it.get("channel") == "GitHub" else window_days
         if ymd and not _is_within_window(ymd, ch_win, allow_unknown=False):
             expired_dropped += 1
             continue
@@ -1134,7 +1151,11 @@ def _dedupe_and_score(
         dedupe_key = dedupe_key or norm
         tier = _infer_source_tier(it)
 
-        if not _passes_t2_traction(it, tier):
+        drop_reason = _passes_t2_traction(it, tier)
+        if drop_reason == "tavily":
+            low_tavily_dropped += 1
+            continue
+        if drop_reason:
             low_traction_dropped += 1
             continue
 
@@ -1143,6 +1164,10 @@ def _dedupe_and_score(
             _merge_best_date(existing, it)
             if TIER_RANK.get(tier, 1) > TIER_RANK.get(existing.get("sourceTier", "T2"), 1):
                 existing["sourceTier"] = tier
+            # Preserve AIHOT attribution metadata whenever either copy came via AIHOT
+            for meta_k in ("aihotId", "aihotUrl", "aihotScore", "aihotSelected", "storyPublicId", "attribution"):
+                if it.get(meta_k) and not existing.get(meta_k):
+                    existing[meta_k] = it[meta_k]
             # Prefer zh/en official canonical version over non-zh/en mirror (e.g. /jv-ID/, /pl-PL/)
             if lang_rank > int(existing.get("_langRank", 2)):
                 existing["url"] = url
@@ -1156,9 +1181,14 @@ def _dedupe_and_score(
                     existing["snippet"] = it["snippet"]
                 if len(it.get("fullText") or "") > len(existing.get("fullText") or "") and lang_rank >= int(existing.get("_langRank", 2)):
                     existing["fullText"] = it["fullText"]
+            # Avoid double-counting same URL across AIHOT discovery + native publisher as two independent publishers
+            is_aihot_dup = (it.get("provider") == "aihot") or (existing.get("provider") == "aihot")
             if it["channel"] not in existing["channels"]:
                 existing["channels"].append(it["channel"])
-                existing["signal"] += float(it.get("signal", 0)) * 0.5 + 80
+                if is_aihot_dup:
+                    existing["signal"] = max(existing["signal"], float(it.get("signal", 0))) + 25.0
+                else:
+                    existing["signal"] += float(it.get("signal", 0)) * 0.5 + 80
                 if it.get("metric") and it["metric"] not in existing["metric"]:
                     existing["metric"] = f"{existing['metric']} · {it['metric']}"
             continue
@@ -1227,10 +1257,11 @@ def _dedupe_and_score(
         item["scoringMode"] = "rule"
         scored.append(item)
 
-    if expired_dropped or spam_dropped or low_traction_dropped:
+    if expired_dropped or spam_dropped or low_traction_dropped or low_tavily_dropped:
         logger(
             f"[清洗] 质量闸门过滤：剔除超期（>{window_days}天）{expired_dropped} 条、"
-            f"低热度社区项（GitHub<{config.MIN_GITHUB_STARS_T2}★/HN<{config.MIN_HN_POINTS_T2}票/X<{config.MIN_X_LIKES_T2}赞）{low_traction_dropped} 条、"
+            f"低热度社区项（GitHub<{config.MIN_GITHUB_STARS_T2}★/HN<{config.MIN_HN_POINTS_T2}票）{low_traction_dropped} 条、"
+            f"低相关度搜索项（Tavily X<0.30）{low_tavily_dropped} 条、"
             f"垃圾/屏蔽源 {spam_dropped} 条，剩余 {len(scored)} 条"
         )
 
@@ -1600,6 +1631,18 @@ def _ai_blind_score(
         f"[AI 盲评] {round_label}完成：盲评 {len(score_map)} 条，通过 {len(passed)} 条"
         f"（相关性硬淘汰 {off_topic_cnt} 条 / 低于分级分 {low_score_cnt} 条）"
     )
+    if rejected:
+        sample_limit = 6 if len(passed) == 0 else 3
+        samples = []
+        for r in rejected[:sample_limit]:
+            d_str = r.get("date") or "无日期"
+            t_str = re.sub(r"\s+", " ", (r.get("title") or "")).strip()[:36]
+            rsn = (r.get("scoreReason") or r.get("rejectReason") or "").strip()
+            rel_v = r.get("relevance", "-")
+            fit_v = r.get("audienceFit", "-")
+            sc_v = r.get("score", "-")
+            samples.append(f"「{t_str}」({d_str}, rel={rel_v}/fit={fit_v}/分={sc_v}: {rsn})")
+        log(f"[AI 盲评] 淘汰样本（前 {len(samples)} 条）：" + "；".join(samples))
     return passed, rejected, True
 
 
@@ -1768,6 +1811,50 @@ def _optional_ai_enrich(
     return mapping
 
 
+def _is_broad_ai_hotspot(topic_clean: str, keywords: Optional[List[str]] = None) -> bool:
+    """Detect general daily/recent AI hotspot topics vs niche deep-dive research topics."""
+    t = re.sub(r"[\s，,。！？!?:：·\-_/]+", "", (topic_clean or "").lower())
+    if not t:
+        return False
+    # Ignore pure time hints in keywords when deciding if user narrowed the domain
+    niche_kws = [
+        str(k).strip()
+        for k in (keywords or [])
+        if str(k).strip()
+        and not re.fullmatch(r"(今日|今天|最近|最新|当日|文章今日发布的|今日发布|today|daily|latest|news)", str(k).strip().lower())
+    ]
+    if niche_kws:
+        return False
+    return bool(
+        re.fullmatch(
+            r"(?:今日|今天|近期|最近|最新|每日|本周|全网)?(?:ai|人工智能|大模型)?(?:相关的?)?(?:热点|热门|动态|新闻|资讯|日报|速览|大事|大事件|进展|前沿)(?:汇总|精选|推荐|新闻|资讯|动态)?",
+            t,
+        )
+        or re.fullmatch(r"(?:today|daily|latest|trending)?(?:ai|llm)(?:news|hot|hotspot|updates|daily|trending)(?:today)?", t)
+    )
+
+
+def _build_broad_hotspot_plan(topic_clean: str, audience_clean: str) -> Dict[str, Any]:
+    """Zero-latency built-in research plan for broad AI hotspot runs (avoids 50s LLM plan overhead)."""
+    return {
+        "intent": f"帮助「{audience_clean}」快速掌握近期 AI 行业最值得关注的一手模型发布、产品更新、开源工具、深度评测与重大安全/政策/商业动态。",
+        "facets": ["一手模型与能力发布", "热门产品与新工具", "高热开源与实战工作流", "重大行业/安全/政策事件", "一线深度评测与观点"],
+        "mustHave": [
+            "一手发布、权威实测、关键数据或具备真实新闻价值的行业动态",
+            "包含清晰事实、数据或可操作细节，而非空泛标题党",
+        ],
+        "avoid": [
+            "无实质信息的营销软文、卖课广告、会议活动预告与纯旧闻翻炒",
+            "仅剩标题且无任何正文细节的空壳线索",
+        ],
+        "zh_queries": ["AI 大模型 发布 实测", "AI 新产品 开源 工具", "AI 行业 重大 动态"],
+        "en_queries": ["AI model release launch", "AI agent tool benchmark", "OpenAI Anthropic AI news"],
+        "github_queries": ["ai agent", "open source llm", "coding agent"],
+        "match_tokens": ["openai", "anthropic", "claude", "gemini", "deepseek", "qwen", "agent", "benchmark", "open source", "llm", "mcp", "大模型", "智能体", "开源"],
+        "source_tags": ["models", "agents", "open-source", "product", "industry", "research"],
+    }
+
+
 def run_collection(
     topic: str,
     audience: str = "AI 爱好者 · 独立开发者",
@@ -1790,37 +1877,57 @@ def run_collection(
     window_days = max(1, min(int(window_days or 10), 90))
     enabled = set(c.lower() for c in (channels or ["rss", "hacker news", "github", "web"]))
     is_zh_topic = _has_cjk(topic_clean)
+    is_broad_hotspot = _is_broad_ai_hotspot(topic_clean, keywords)
 
-    qplan = expand_bilingual_queries(
-        topic_clean,
-        audience=audience_clean,
-        extra_keywords=keywords,
-        use_ai=use_ai_curation,
-        ai_engine=ai_engine,
-        log=logger,
-    )
+    if is_broad_hotspot:
+        qplan = _build_broad_hotspot_plan(topic_clean, audience_clean)
+        logger(
+            f"[检索规划] 广义热点快速规划完成 | 维度={qplan['facets'][:4]} | "
+            f"中文={qplan['zh_queries']} | 英文={qplan['en_queries']}"
+        )
+    else:
+        qplan = expand_bilingual_queries(
+            topic_clean,
+            audience=audience_clean,
+            extra_keywords=keywords,
+            use_ai=use_ai_curation,
+            ai_engine=ai_engine,
+            log=logger,
+        )
     en_queries = qplan.get("en_queries") or qplan.get("zh_queries") or [topic_clean]
     zh_queries = qplan.get("zh_queries") or []
     github_queries = qplan.get("github_queries") or en_queries[:2]
     source_tags = qplan.get("source_tags") or []
 
-    # Keep BOTH Chinese and English queries for Chinese topics on Web & X!
+    # Keep BOTH Chinese and English queries for Chinese topics on Web & X (Tavily X runs 2 queries)
     if is_zh_topic and zh_queries:
         web_queries = (zh_queries[:2] + en_queries[:2])[:4]
-        x_queries = (zh_queries[:1] + en_queries[:2])[:3]
+        x_queries = (en_queries[:1] + zh_queries[:1])[:2]
     else:
         web_queries = en_queries[:3]
-        x_queries = en_queries[:3]
+        x_queries = en_queries[:2]
 
     queries = (zh_queries + en_queries)[:4]
     match_tokens = qplan.get("match_tokens") or []
+    mode_tag = "广义AI热点" if is_broad_hotspot else "细分主题深挖"
     logger(
-        f"[初始化] 主题=「{topic_clean}」 | 窗口=近{window_days}天 | 中文词={zh_queries} | "
+        f"[初始化] 主题=「{topic_clean}」({mode_tag}) | 窗口=近{window_days}天 | 中文词={zh_queries} | "
         f"英文词={en_queries} | 渠道={sorted(enabled)}"
     )
 
     channel_errors: List[str] = []
     tasks: Dict[str, Callable[[], List[Dict[str, Any]]]] = {}
+    if "aihot" in enabled:
+        tasks["aihot"] = lambda: aihot_collector.fetch_aihot(
+            topic_clean,
+            zh_queries,
+            en_queries,
+            match_tokens,
+            window_days,
+            is_broad_hotspot,
+            logger,
+            errors_out=channel_errors,
+        )
     if "x" in enabled or "twitter" in enabled or "tavily" in enabled:
         tasks["x"] = lambda: tavily_collector.fetch_tavily_x(x_queries, window_days, logger, errors_out=channel_errors)
     if "hacker news" in enabled or "hn" in enabled:
@@ -1835,6 +1942,7 @@ def run_collection(
             window_days=window_days,
             source_tags=source_tags,
             prefer_zh=is_zh_topic,
+            is_broad_hotspot=is_broad_hotspot,
         )
     if "web" in enabled or "news" in enabled:
         tasks["web"] = lambda: fetch_google_news_rss(web_queries, window_days, logger)
@@ -1898,10 +2006,11 @@ def run_collection(
         )
         all_rejected.extend(rejected)
 
-        # 1-round budgeted supplement if first round yielded fewer than target_limit items
-        if used_blind_score and len(passed) < target_limit and reserve_pool:
+        # 1-round budgeted supplement only when first round fell meaningfully short (< 90% of target)
+        sup_floor = max(4, int(round(target_limit * 0.9)))
+        if used_blind_score and len(passed) < sup_floor and reserve_pool:
             sup_batch = reserve_pool[:16]
-            logger(f"[候补筛选] 首轮通过 {len(passed)} 条（目标 {target_limit} 条），从候补池补充抓取并盲评 {len(sup_batch)} 条...")
+            logger(f"[候补筛选] 首轮通过 {len(passed)} 条（目标 {target_limit} 条，补评触发线 {sup_floor} 条），从候补池补充抓取并盲评 {len(sup_batch)} 条...")
             content_fetcher.enrich_candidates(sup_batch, max_fetch=len(sup_batch), total_budget_sec=22.0, log=logger)
             for it in sup_batch:
                 it["sourceTier"] = _infer_source_tier(it)
@@ -1934,23 +2043,37 @@ def run_collection(
         if candidate_pool:
             candidate_pool = _ai_event_group(candidate_pool, topic_clean, ai_engine, logger)
 
-    # Cap generic Web-only T2 items to WEB_CHANNEL_MAX_RATIO (default 30%) when other channels have candidates
+    # Cap generic Web-only T2 items (default 30%) and GitHub-only items (default 35% on multi-channel runs)
+    # so no single aggregator/repo list drowns out breaking news & official releases.
     web_cap = max(3, int(round(target_limit * config.WEB_CHANNEL_MAX_RATIO)))
+    cap_github = len(enabled) >= 3 and (is_broad_hotspot or window_days <= 3)
+    gh_cap = max(4, int(round(target_limit * config.GITHUB_CHANNEL_MAX_RATIO))) if cap_github else target_limit
     selected: List[Dict[str, Any]] = []
     overflow_web: List[Dict[str, Any]] = []
+    overflow_gh: List[Dict[str, Any]] = []
     web_used = 0
+    gh_used = 0
     for it in candidate_pool:
         is_web_only = it.get("channels") == ["Web"] and it.get("sourceTier", "T2") == "T2"
+        is_gh_only = it.get("channels") == ["GitHub"] and it.get("sourceTier", "T2") != "T1"
         if is_web_only:
             if web_used < web_cap:
                 selected.append(it)
                 web_used += 1
             else:
                 overflow_web.append(it)
+        elif is_gh_only:
+            if gh_used < gh_cap:
+                selected.append(it)
+                gh_used += 1
+            else:
+                overflow_gh.append(it)
         else:
             selected.append(it)
         if len(selected) >= target_limit:
             break
+    if len(selected) < target_limit and overflow_gh:
+        selected.extend(overflow_gh[: target_limit - len(selected)])
     if len(selected) < target_limit and overflow_web:
         selected.extend(overflow_web[: target_limit - len(selected)])
 
@@ -2018,6 +2141,10 @@ def run_collection(
             "relatedSources": item.get("relatedSources") or [],
             "words": len(re.sub(r"\s+", "", final_summary)),
         }
+        if item.get("aihotUrl"):
+            card["aihotUrl"] = item["aihotUrl"]
+        if item.get("attribution"):
+            card["attribution"] = item["attribution"]
         target_list.append(card)
 
     scoring_desc = "正文补取、相关性硬门槛与五轴盲评" if used_blind_score else "时间窗清洗与渠道归一化规则筛选"
@@ -2088,6 +2215,25 @@ def run_collection(
         (run_dir / "diagnostics.json").write_text(
             json.dumps(run_meta, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+        # Respect AIHOT Terms: never bulk-archive raw AIHOT summaries in topics/ diagnostic snapshots
+        raw_by_channel_sanitized: Dict[str, Any] = {}
+        for ch_k, rows in raw_by_channel.items():
+            if ch_k == "aihot":
+                raw_by_channel_sanitized[ch_k] = [
+                    {
+                        "channel": r.get("channel"),
+                        "title": r.get("title"),
+                        "author": r.get("author"),
+                        "url": r.get("url"),
+                        "date": r.get("date"),
+                        "aihotId": r.get("aihotId"),
+                        "aihotUrl": r.get("aihotUrl"),
+                        "metric": r.get("metric"),
+                    }
+                    for r in (rows or [])
+                ]
+            else:
+                raw_by_channel_sanitized[ch_k] = rows
         (topic_dir / "collected_raw.json").write_text(
             json.dumps(
                 {
@@ -2099,7 +2245,7 @@ def run_collection(
                     "research_plan": qplan,
                     "used_blind_score": used_blind_score,
                     "counts": {k: len(v) for k, v in raw_by_channel.items()},
-                    "raw_by_channel": raw_by_channel,
+                    "raw_by_channel": raw_by_channel_sanitized,
                 },
                 ensure_ascii=False,
                 indent=2,

@@ -1,14 +1,22 @@
 /* Personal Topic Desk — Lightweight PWA Service Worker */
-const CACHE_NAME = "personal-topic-desk-v6";
+const CACHE_NAME = "personal-topic-desk-v22";
 const PRECACHE_URLS = [
   "/theme.css",
   "/article.css",
+  "/bookmarks.css",
+  "/bookmarks.js",
+  "/article-chat.css",
+  "/article-chat.js",
+  "/note.css",
+  "/note.js",
+  "/scroll-guard.js",
   "/article-markdown.js",
   "/vendor/markdown-it.min.js",
   "/vendor/purify.min.js",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/icons/icon-maskable-512.png",
   "/icons/icon.svg"
 ];
 

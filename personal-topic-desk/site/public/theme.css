@@ -162,6 +162,23 @@ html[data-theme="dark"] ::-webkit-scrollbar-thumb { background: rgba(245, 245, 2
 html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover { background: rgba(245, 245, 242, 0.3); }
 
 /* Riso Overprint Brand Mark (explicit overprint violet lens in SVG or CSS) */
+html.scroll-locked,
+body.scroll-locked {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
+/* Prevent iOS Safari / PWA focus auto-zoom (triggered whenever editable font-size < 16px) */
+@media (max-width: 980px), (hover: none) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+  .note-blk-input.is-h1 { font-size: 18px !important; }
+  .note-blk-input.is-h2 { font-size: 16.5px !important; }
+}
+
 .riso-mark {
   position: relative;
   width: 24px;
